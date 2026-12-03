@@ -950,9 +950,10 @@
 
     <script>
         // =========================================================================
-        // NOME DO ALUNO NO FIREBASE
+        // NOME DO ALUNO NO FIREBASE (VIA URL ?aluno=nome OU PADRAO)
         // =========================================================================
-        const STUDENT_DOCUMENT_NAME = "aluno_nome"; 
+        const urlParams = new URLSearchParams(window.location.search);
+        const STUDENT_DOCUMENT_NAME = (urlParams.get('aluno') || '').trim() || "aluno_nome";
 
         const firebaseConfig = {
             apiKey: "AIzaSyC2pSWdBIREaPmpOvaiNzWGUuCEupxp1c",
