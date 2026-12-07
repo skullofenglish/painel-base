@@ -1046,7 +1046,7 @@
                 <button type="button" class="delete-topic-btn" onclick="closeHiddenImporter()" title="Close">×</button>
             </h2>
             <p style="margin: 0; font-size: 0.85rem; color: var(--brand-dark);">
-                Select a PDF/text file in the Placement & Study Plan format or paste the text below to populate <b>Placement Chat</b> (from Summary) and create a new <b>4 Week Plan</b> cycle tab.
+                Select a PDF/text file in the Placement & Study Plan format or paste the text below to populate each <b>Placement Chat</b> field from <b>Summary</b> and each <b>4 Week Plan</b> column in a new cycle tab.
             </p>
             <input type="file" id="placementDocFileInput" accept=".pdf,.txt,.md" style="font-size: 0.85rem;">
             <textarea id="placementDocTextInput" placeholder="Extracted or pasted document text will appear here..."></textarea>
@@ -1094,7 +1094,7 @@
         const db = firebase.firestore();
 
         // Chave secreta para revelar o importador oculto apenas para a professora
-        const TEACHER_IMPORT_SECRET = "teacherUpload2026";
+        const TEACHER_IMPORT_SECRET = "teacherup";
         const TEACHER_IMPORT_SESSION_KEY = "juwiira_teacher_import_unlocked";
 
         // Permite isolar por aluno via ?student=... ou ?doc=..., mantendo "studentData" por padrão para não perder dados existentes
@@ -1211,6 +1211,8 @@
         // ============================================================
         // IMPORTADOR OCULTO PARA A PROFESSORA (ATALHO: Ctrl+Shift+U)
         // ============================================================
+        let lastParsedPdfStructured = null;
+
         function isTeacherImportUnlocked() {
             try {
                 return sessionStorage.getItem(TEACHER_IMPORT_SESSION_KEY) === "true";
@@ -1261,43 +1263,262 @@
             }
         });
 
-        async function extractTextFromPdfFile(file) {
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function normalizeSentenceItems(lines = []) {
+            const cleaned = lines
+                .map((l) => String(l || "").replace(/^\s*[•\-*]\s*/, "").replace(/\s+/g, " ").trim())
+                .filter((l) => l && !/^Skull of English$/i.test(l) && !/^Placement Chat$/i.test(l) && !/^Summary$/i.test(l) && !/^4 Week Plan$/i.test(l) && !/^Proposed schedule$/i.test(l));
+
+            return cleaned;
+        }
+
+        function formatItemsAsHtmlListOrParagraphs(items = []) {
+            const cleanItems = normalizeSentenceItems(items);
+            if (cleanItems.length === 0) return "";
+            if (cleanItems.length >= 2) {
+                return `<ul>${cleanItems.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}</ul>`;
+            }
+            return `<p>${escapeHtml(cleanItems[0])}</p>`;
+        }
+
+        function splitTokensIntoLogicalEntries(tokens = []) {
+            // Ordena por Y decrescente (topo para baixo) e X crescente (esquerda para direita)
+            const sorted = [...tokens].sort((a, b) => {
+                const dy = b.y - a.y;
+                if (Math.abs(dy) > 4) return dy;
+                return a.x - b.x;
+            });
+
+            // Agrupa tokens em linhas visuais próximas em Y
+            const lines = [];
+            sorted.forEach((tok) => {
+                const str = (tok.str || "").trim();
+                if (!str) return;
+                const existingLine = lines.find((ln) => Math.abs(ln.y - tok.y) <= 5);
+                if (existingLine) {
+                    existingLine.tokens.push({ ...tok, str });
+                } else {
+                    lines.push({ y: tok.y, tokens: [{ ...tok, str }] });
+                }
+            });
+
+            // Reconstrói cada linha respeitando espaços grandes em X como separadores de coluna
+            const entries = [];
+            lines.forEach((ln) => {
+                ln.tokens.sort((a, b) => a.x - b.x);
+                let currentSegment = null;
+                ln.tokens.forEach((t) => {
+                    if (!currentSegment) {
+                        currentSegment = { x: t.x, y: ln.y, text: t.str, hasBullet: /^[•\-*]$/.test(t.str) };
+                    } else {
+                        const gap = t.x - currentSegment.lastRight;
+                        const isBulletToken = /^[•\-*]$/.test(t.str);
+                        if (gap > 16 || isBulletToken) {
+                            entries.push({
+                                x: currentSegment.x,
+                                y: currentSegment.y,
+                                text: currentSegment.text.trim(),
+                                hasBullet: currentSegment.hasBullet
+                            });
+                            currentSegment = {
+                                x: t.x,
+                                y: ln.y,
+                                text: t.str,
+                                hasBullet: isBulletToken
+                            };
+                        } else {
+                            currentSegment.text += ` ${t.str}`;
+                        }
+                    }
+                    currentSegment.lastRight = t.x + (t.width || (t.str.length * 4));
+                });
+                if (currentSegment && currentSegment.text.trim()) {
+                    entries.push({
+                        x: currentSegment.x,
+                        y: currentSegment.y,
+                        text: currentSegment.text.trim(),
+                        hasBullet: currentSegment.hasBullet
+                    });
+                }
+            });
+
+            return entries;
+        }
+
+        function assignEntriesToNearestColumn(entries, headers) {
+            // headers: [{ key, x, y }]
+            const buckets = {};
+            headers.forEach((h) => {
+                buckets[h.key] = [];
+            });
+
+            entries.forEach((ent) => {
+                if (!ent.text || ent.text === "|") return;
+                // Ignora o próprio texto do cabeçalho
+                const isHeaderText = headers.some((h) => {
+                    const sameBand = Math.abs(ent.y - h.y) <= 14 && Math.abs(ent.x - h.x) <= 60;
+                    return sameBand;
+                });
+                if (isHeaderText) return;
+
+                // Encontra o cabeçalho com menor distância horizontal (e preferencialmente abaixo do cabeçalho)
+                let bestHeader = null;
+                let bestScore = Infinity;
+
+                headers.forEach((h) => {
+                    const dx = Math.abs(ent.x - h.x);
+                    const belowPenalty = ent.y > h.y + 8 ? 120 : 0;
+                    const score = dx + belowPenalty;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestHeader = h;
+                    }
+                });
+
+                if (bestHeader) {
+                    buckets[bestHeader.key].push(ent);
+                }
+            });
+
+            const result = {};
+            Object.keys(buckets).forEach((key) => {
+                const items = buckets[key]
+                    .sort((a, b) => b.y - a.y)
+                    .map((e) => e.text.replace(/^[•\-*]\s*/, "").trim())
+                    .filter(Boolean);
+                result[key] = formatItemsAsHtmlListOrParagraphs(items);
+            });
+
+            return result;
+        }
+
+        async function extractStructuredFromPdfFile(file) {
             if (!window.pdfjsLib) {
                 throw new Error("PDF reader library not available.");
             }
             const arrayBuffer = await file.arrayBuffer();
             const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-            const pagesText = [];
+
+            const allPagesPlainText = [];
+            let studentName = "";
+            let summaryColumns = {
+                goals: "",
+                concerned: "",
+                interaction: "",
+                works: "",
+                observations: ""
+            };
+            let fourWeekColumns = {
+                now: "",
+                work: "",
+                after: "",
+                next: ""
+            };
 
             for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
                 const page = await pdf.getPage(pageNum);
                 const textContent = await page.getTextContent();
-                const items = textContent.items || [];
+                const rawItems = (textContent.items || [])
+                    .filter((it) => it.str && it.str.trim())
+                    .map((it) => ({
+                        str: it.str.trim(),
+                        x: it.transform && typeof it.transform[4] === "number" ? it.transform[4] : 0,
+                        y: it.transform && typeof it.transform[5] === "number" ? it.transform[5] : 0,
+                        width: typeof it.width === "number" ? it.width : 0
+                    }));
 
-                // Agrupa por linha aproximada usando coordenada Y decrescente
-                const linesMap = new Map();
-                items.forEach((item) => {
-                    if (!item.str || !item.str.trim()) return;
-                    const y = item.transform && typeof item.transform[5] === "number"
-                        ? Math.round(item.transform[5] / 4) * 4
-                        : 0;
-                    const x = item.transform && typeof item.transform[4] === "number"
-                        ? item.transform[4]
-                        : 0;
-                    if (!linesMap.has(y)) linesMap.set(y, []);
-                    linesMap.get(y).push({ x, str: item.str.trim() });
-                });
+                const entries = splitTokensIntoLogicalEntries(rawItems);
+                const pageText = entries.map((e) => e.text).join("\n");
+                allPagesPlainText.push(pageText);
 
-                const sortedYs = Array.from(linesMap.keys()).sort((a, b) => b - a);
-                const pageLines = sortedYs.map((y) => {
-                    const row = linesMap.get(y).sort((a, b) => a.x - b.x);
-                    return row.map((r) => r.str).join(" ");
-                });
+                if (!studentName) {
+                    const stEntry = entries.find((e) => /^Student:\s*/i.test(e.text));
+                    if (stEntry) {
+                        studentName = stEntry.text.replace(/^Student:\s*/i, "").trim();
+                    }
+                }
 
-                pagesText.push(pageLines.join("\n"));
+                const hasSummary = entries.some((e) => /^Summary$/i.test(e.text)) || entries.some((e) => /Your goals:/i.test(e.text));
+                const hasFourWeek = entries.some((e) => /4 Week Plan/i.test(e.text)) || entries.some((e) => /What you can do now/i.test(e.text));
+
+                if (hasSummary) {
+                    const summaryHeaders = [];
+                    const mapSummaryLabels = [
+                        { key: "goals", regex: /Your goals:/i },
+                        { key: "concerned", regex: /You are concerned with:/i },
+                        { key: "interaction", regex: /Your general interaction/i },
+                        { key: "works", regex: /What works for you:/i },
+                        { key: "observations", regex: /Teacher observations:/i }
+                    ];
+
+                    mapSummaryLabels.forEach((lbl) => {
+                        const found = entries.find((e) => lbl.regex.test(e.text));
+                        if (found) {
+                            summaryHeaders.push({ key: lbl.key, x: found.x, y: found.y });
+                        }
+                    });
+
+                    if (summaryHeaders.length > 0) {
+                        const summaryEntries = entries.filter((e) => {
+                            const stopBeforePlan = entries.find((p) => /4 Week Plan/i.test(p.text));
+                            return !stopBeforePlan || e.y >= stopBeforePlan.y;
+                        });
+                        const parsedSum = assignEntriesToNearestColumn(summaryEntries, summaryHeaders);
+                        summaryColumns = {
+                            goals: parsedSum.goals || summaryColumns.goals,
+                            concerned: parsedSum.concerned || summaryColumns.concerned,
+                            interaction: parsedSum.interaction || summaryColumns.interaction,
+                            works: parsedSum.works || summaryColumns.works,
+                            observations: parsedSum.observations || summaryColumns.observations
+                        };
+                    }
+                }
+
+                if (hasFourWeek) {
+                    const planHeaders = [];
+                    const mapPlanLabels = [
+                        { key: "now", regex: /What you can do now/i },
+                        { key: "work", regex: /What we will work on/i },
+                        { key: "after", regex: /What you will do after 4 weeks/i },
+                        { key: "next", regex: /After 4 weeks, we can start working on:/i }
+                    ];
+
+                    mapPlanLabels.forEach((lbl) => {
+                        const found = entries.find((e) => lbl.regex.test(e.text));
+                        if (found) {
+                            planHeaders.push({ key: lbl.key, x: found.x, y: found.y });
+                        }
+                    });
+
+                    if (planHeaders.length > 0) {
+                        const planEntries = entries.filter((e) => {
+                            const stopAfterSchedule = entries.find((s) => /Proposed schedule/i.test(s.text));
+                            return !stopAfterSchedule || e.y >= stopAfterSchedule.y;
+                        });
+                        const parsedPlan = assignEntriesToNearestColumn(planEntries, planHeaders);
+                        fourWeekColumns = {
+                            now: parsedPlan.now || fourWeekColumns.now,
+                            work: parsedPlan.work || fourWeekColumns.work,
+                            after: parsedPlan.after || fourWeekColumns.after,
+                            next: parsedPlan.next || fourWeekColumns.next
+                        };
+                    }
+                }
             }
 
-            return pagesText.join("\n\n");
+            return {
+                plainText: allPagesPlainText.join("\n\n"),
+                studentName,
+                placementChat: summaryColumns,
+                fourWeekPlan: fourWeekColumns
+            };
         }
 
         document.getElementById("placementDocFileInput").addEventListener("change", async (e) => {
@@ -1307,59 +1528,27 @@
             if (!file) return;
 
             feedback.innerText = "Reading document...";
+            lastParsedPdfStructured = null;
             try {
-                let extractedText = "";
                 if (file.name.toLowerCase().endsWith(".pdf")) {
-                    extractedText = await extractTextFromPdfFile(file);
+                    const structured = await extractStructuredFromPdfFile(file);
+                    lastParsedPdfStructured = structured;
+                    textarea.value = structured.plainText;
                 } else {
-                    extractedText = await file.text();
+                    textarea.value = await file.text();
                 }
-                textarea.value = extractedText;
-                feedback.innerText = "Document loaded. Review and click 'Apply to Panel'.";
+                feedback.innerText = "Document loaded. Click 'Apply to Panel' to fill each column.";
             } catch (err) {
                 console.error("Error reading document:", err);
                 feedback.innerText = "Could not automatically read PDF. You can paste the text manually below.";
             }
         });
 
-        function formatLinesToHtml(rawBlock) {
-            const cleanLines = (rawBlock || "")
-                .split(/\r?\n/)
-                .map((line) => line.replace(/^\s*\|\s*/, "").trim())
-                .filter((line) => line && line !== "|" && !/^Skull of English$/i.test(line));
-
-            if (cleanLines.length === 0) return "";
-
-            const bulletLines = cleanLines.filter((l) => /^[•\-*]\s*/.test(l));
-            if (bulletLines.length >= 2 && bulletLines.length / cleanLines.length >= 0.5) {
-                const itemsHtml = cleanLines.map((l) => {
-                    const itemText = l.replace(/^[•\-*]\s*/, "").trim();
-                    return `<li>${escapeHtml(itemText)}</li>`;
-                }).join("");
-                return `<ul>${itemsHtml}</ul>`;
-            }
-
-            return cleanLines.map((l) => {
-                const itemText = l.replace(/^[•\-*]\s*/, "").trim();
-                return `<p>${escapeHtml(itemText)}</p>`;
-            }).join("");
-        }
-
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
-        }
-
-        function parsePlacementDocument(rawText) {
+        function parsePlacementTextFallback(rawText) {
             const text = (rawText || "").replace(/\r\n/g, "\n");
-
             const studentMatch = text.match(/Student:\s*([^\n]+)/i);
             const studentName = studentMatch ? studentMatch[1].trim() : "";
 
-            // Extrai seção Summary -> Placement Chat
             const summarySectionMatch = text.match(/Summary[\s\S]*?(?=4 Week Plan|Proposed schedule|$)/i);
             const summaryText = summarySectionMatch ? summarySectionMatch[0] : text;
 
@@ -1369,7 +1558,6 @@
             const worksMatch = summaryText.match(/What works for you:\s*([\s\S]*?)(?=Teacher observations:|$)/i);
             const observationsMatch = summaryText.match(/Teacher observations:\s*([\s\S]*?)(?=Skull of English|4 Week Plan|Proposed schedule|$)/i);
 
-            // Extrai seção 4 Week Plan
             const planSectionMatch = text.match(/4 Week Plan[\s\S]*?(?=Proposed schedule|$)/i);
             const planText = planSectionMatch ? planSectionMatch[0] : "";
 
@@ -1378,20 +1566,22 @@
             const afterMatch = planText.match(/What you will do after 4\s*weeks\s*([\s\S]*?)(?=After 4 weeks, we can start working on:|$)/i);
             const nextMatch = planText.match(/After 4 weeks, we can start working on:\s*([\s\S]*?)(?=Skull of English|Proposed schedule|$)/i);
 
+            const splitLines = (m) => (m && m[1] ? m[1].split(/\n+/) : []);
+
             return {
                 studentName,
                 placementChat: {
-                    goals: formatLinesToHtml(goalsMatch ? goalsMatch[1] : ""),
-                    concerned: formatLinesToHtml(concernedMatch ? concernedMatch[1] : ""),
-                    interaction: formatLinesToHtml(interactionMatch ? interactionMatch[1] : ""),
-                    works: formatLinesToHtml(worksMatch ? worksMatch[1] : ""),
-                    observations: formatLinesToHtml(observationsMatch ? observationsMatch[1] : "")
+                    goals: formatItemsAsHtmlListOrParagraphs(splitLines(goalsMatch)),
+                    concerned: formatItemsAsHtmlListOrParagraphs(splitLines(concernedMatch)),
+                    interaction: formatItemsAsHtmlListOrParagraphs(splitLines(interactionMatch)),
+                    works: formatItemsAsHtmlListOrParagraphs(splitLines(worksMatch)),
+                    observations: formatItemsAsHtmlListOrParagraphs(splitLines(observationsMatch))
                 },
                 fourWeekPlan: {
-                    now: formatLinesToHtml(nowMatch ? nowMatch[1] : ""),
-                    work: formatLinesToHtml(workMatch ? workMatch[1] : ""),
-                    after: formatLinesToHtml(afterMatch ? afterMatch[1] : ""),
-                    next: formatLinesToHtml(nextMatch ? nextMatch[1] : "")
+                    now: formatItemsAsHtmlListOrParagraphs(splitLines(nowMatch)),
+                    work: formatItemsAsHtmlListOrParagraphs(splitLines(workMatch)),
+                    after: formatItemsAsHtmlListOrParagraphs(splitLines(afterMatch)),
+                    next: formatItemsAsHtmlListOrParagraphs(splitLines(nextMatch))
                 }
             };
         }
@@ -1405,30 +1595,30 @@
         function applyPlacementDocumentImport() {
             const rawText = document.getElementById("placementDocTextInput").value.trim();
             const feedback = document.getElementById("importerFeedback");
-            if (!rawText) {
+            if (!rawText && !lastParsedPdfStructured) {
                 feedback.innerText = "Please select a document or paste its text first.";
                 return;
             }
 
-            const parsed = parsePlacementDocument(rawText);
+            const parsed = (lastParsedPdfStructured && rawText === lastParsedPdfStructured.plainText.trim())
+                ? lastParsedPdfStructured
+                : parsePlacementTextFallback(rawText);
 
-            // Preenche Student apenas se estiver vazio para não sobrescrever dados já salvos
             const studentInput = document.getElementById("field-student");
             if (parsed.studentName && !studentInput.value.trim()) {
                 studentInput.value = parsed.studentName;
             }
 
-            // Preenche campos do Placement Chat com os dados do Summary
+            // Preenche cada campo do Placement Chat com sua coluna correspondente do Summary
             setEditableIfPresent("chat-goals", parsed.placementChat.goals);
             setEditableIfPresent("chat-concerned", parsed.placementChat.concerned);
             setEditableIfPresent("chat-interaction", parsed.placementChat.interaction);
             setEditableIfPresent("chat-works", parsed.placementChat.works);
             setEditableIfPresent("chat-observations", parsed.placementChat.observations);
 
-            // Expande o Placement Chat se estiver recolhido
             document.getElementById("placementChatCard").classList.remove("collapsed");
 
-            // Adiciona nova aba de 4-Week Cycle no 4 Week Plan preservando ciclos anteriores
+            // Cria uma nova aba de ciclo no 4 Week Plan preenchendo cada coluna separadamente
             const existingPlans = getPlansData();
             const nextCycleNum = existingPlans.length + 1;
             const startWeek = (existingPlans.length * 4) + 1;
@@ -1450,12 +1640,11 @@
             saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
             renderPlans(existingPlans);
 
-            // Abre o acordeão do 4 Week Plan para facilitar visualização
             const planAccordion = document.getElementById("planTabsHeader").closest(".accordion");
             if (planAccordion) planAccordion.classList.add("active");
 
             saveData();
-            feedback.innerText = "Placement Chat updated and new 4-Week Cycle added!";
+            feedback.innerText = "Placement Chat fields and 4 Week Plan columns updated!";
             setTimeout(() => {
                 closeHiddenImporter();
             }, 700);
