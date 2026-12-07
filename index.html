@@ -361,7 +361,7 @@ header h1 {
 .tab-btn {
   background: transparent;
   border: none;
-  padding: 6px 10px 6px 14px;
+  padding: 6px 8px 6px 12px;
   cursor: pointer;
   font-family: 'Century Gothic', sans-serif;
   font-weight: bold;
@@ -375,6 +375,24 @@ header h1 {
 }
 .tab-item.active .tab-btn {
   color: #FFFFFF;
+}
+.rename-tab-btn {
+  background: transparent;
+  border: none;
+  color: var(--brand-purple-mid);
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: opacity 0.2s, background 0.2s;
+  line-height: 1;
+}
+.tab-item.active .rename-tab-btn {
+  color: #F4D8F6;
+}
+.rename-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  opacity: 0.85;
 }
 .delete-tab-btn {
   background: transparent;
@@ -1003,7 +1021,7 @@ firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
 // Senha de acesso ao importador oculto da professora
-const TEACHER_IMPORT_SECRET = "teacherUpload2026";
+const TEACHER_IMPORT_SECRET = "teacherup";
 const TEACHER_IMPORT_SESSION_KEY = "tracker_teacher_import_unlocked";
 
 function resolveStudentDocId() {
@@ -1156,11 +1174,9 @@ function normStr(s) {
   return String(s || "").toLowerCase().replace(/\s+/g, " ").replace(/[:|]+$/g, "").trim();
 }
 
-// Reconstroi o conteúdo de UMA ÚNICA coluna isolada a partir dos seus tokens brutos
 function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
   if (!colTokens || colTokens.length === 0) return "";
 
-  // 1. Agrupa tokens desta coluna em linhas visuais (mesmo Y)
   const sorted = [...colTokens].sort((a, b) => {
     const dy = b.y - a.y;
     if (Math.abs(dy) > 4.5) return dy;
@@ -1177,7 +1193,6 @@ function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
     }
   });
 
-  // 2. Monta texto de cada linha visual e descarta linhas que fazem parte do cabeçalho da coluna
   const cleanLines = [];
   visualLines.forEach((ln) => {
     ln.tokens.sort((a, b) => a.x - b.x);
@@ -1186,7 +1201,6 @@ function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
     ln.tokens.forEach((t) => {
       if (prevRight !== null) {
         const gap = t.x - prevRight;
-        // Só adiciona espaço entre palavras se não for fragmento colado
         if (gap > 1.5) lineText += " ";
       }
       lineText += t.str;
@@ -1196,7 +1210,6 @@ function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
     lineText = lineText.replace(/\s+/g, " ").trim();
     if (!lineText || lineText === "|") return;
 
-    // Remove fragmentos residuais do próprio título do cabeçalho
     const norm = normStr(lineText);
     const isHeaderFragment = headerStripRegexes.some((rx) => rx.test(norm));
     if (isHeaderFragment) return;
@@ -1206,7 +1219,6 @@ function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
 
   if (cleanLines.length === 0) return "";
 
-  // 3. Agrupa linhas visuais em parágrafos/bullets reais
   const items = [];
   let current = null;
   cleanLines.forEach((ln) => {
@@ -1234,19 +1246,14 @@ function reconstructSingleColumnHtml(colTokens, headerStripRegexes) {
   return `<p>${escapeHtml(items[0])}</p>`;
 }
 
-// Localiza colunas mesmo quando o título do cabeçalho quebra em 2 ou 3 linhas no PDF
 function detectMultiLineHeaders(tokens, columnDefs, minY, maxY) {
   const bandTokens = tokens.filter((t) => t.y <= maxY && t.y >= minY);
   if (bandTokens.length === 0) return [];
 
-  // Agrupa tokens por proximidade horizontal (clusters de coluna)
-  // Ordena por Y decrescente para pegar o topo da tabela
   const sortedByY = [...bandTokens].sort((a, b) => b.y - a.y);
   const topY = sortedByY[0].y;
-  // Cabeçalhos ficam nos primeiros ~65pt do topo da seção
   const headerZoneTokens = bandTokens.filter((t) => t.y >= topY - 65);
 
-  // Separa os tokens da zona de cabeçalho em colunas horizontais usando lacunas em X
   const xSorted = [...headerZoneTokens].sort((a, b) => a.x - b.x);
   const clusters = [];
   xSorted.forEach((t) => {
@@ -1269,7 +1276,6 @@ function detectMultiLineHeaders(tokens, columnDefs, minY, maxY) {
     }
   });
 
-  // Para cada cluster de cabeçalho, junta o texto multi-linha e casa com columnDefs
   const detected = [];
   clusters.forEach((c) => {
     const lines = [];
@@ -1308,7 +1314,6 @@ function extractTableColumnsGeometrically(tokens, columnDefs, minY, maxY) {
   const headers = detectMultiLineHeaders(tokens, columnDefs, minY, maxY);
   if (headers.length === 0) return result;
 
-  // Define fronteiras horizontais (leftBound / rightBound) usando os pontos médios entre colunas vizinhas
   const bounds = headers.map((h, idx) => {
     const leftBound = idx === 0 ? -Infinity : (headers[idx - 1].maxX + h.minX) / 2;
     const rightBound = idx === headers.length - 1 ? Infinity : (h.maxX + headers[idx + 1].minX) / 2;
@@ -1403,13 +1408,11 @@ async function extractStructuredFromPdfFile(file) {
         width: typeof it.width === "number" ? it.width : it.str.length * 4
       }));
 
-    // Identifica marcos verticais (Y) das seções na página
     const findMarkerY = (regex) => {
       const hit = tokens.find((t) => regex.test(normStr(t.str)));
       return hit ? hit.y : null;
     };
 
-    // Procura linha "Student:"
     if (!studentName) {
       const stTok = tokens.find((t) => /^student:/i.test(t.str));
       if (stTok) {
@@ -1426,7 +1429,6 @@ async function extractStructuredFromPdfFile(file) {
     const planTitleY = findMarkerY(/^4\s*week\s*plan$/);
     const scheduleTitleY = findMarkerY(/^proposed\s*schedule$/);
 
-    // Extrai Summary -> Placement Chat
     if (summaryTitleY !== null || tokens.some((t) => /goals/i.test(t.str))) {
       const maxY = summaryTitleY !== null ? summaryTitleY - 4 : Infinity;
       const minY = planTitleY !== null ? planTitleY + 6 : -Infinity;
@@ -1436,7 +1438,6 @@ async function extractStructuredFromPdfFile(file) {
       });
     }
 
-    // Extrai 4 Week Plan -> 4 Colunas
     if (planTitleY !== null || tokens.some((t) => /can do now/i.test(t.str))) {
       const maxY = planTitleY !== null ? planTitleY - 4 : Infinity;
       const minY = scheduleTitleY !== null ? scheduleTitleY + 6 : -Infinity;
@@ -1505,7 +1506,6 @@ function applyPlacementDocumentImport() {
     document.getElementById("placementChatCard").classList.remove("collapsed");
   }
 
-  // Lê o conteúdo final da pré-visualização (caso você tenha feito algum ajuste manual)
   const finalNow = document.getElementById("prev-col-now").innerHTML;
   const finalWork = document.getElementById("prev-col-work").innerHTML;
   const finalAfter = document.getElementById("prev-col-after").innerHTML;
@@ -1672,6 +1672,19 @@ function updatePlanTabHeader(index) {
   const endDate = content.querySelector('.plan-end-date')?.value || '';
   btn.innerText = buildTabDisplayTitle(baseTitle, startDate, endDate, `Cycle ${index + 1}`);
 }
+function renamePlanCycle(index) {
+  const contents = document.querySelectorAll('#planTabsContainer .tab-content');
+  const content = contents[index];
+  if (!content) return;
+  const currentBase = stripDateSuffixFromTitle(content.getAttribute('data-base-title') || `Cycle ${index + 1}`);
+  const nextName = prompt("Rename cycle tab (e.g., Cycle 1 (Weeks 1-4)):", currentBase);
+  if (nextName === null) return;
+  const cleaned = stripDateSuffixFromTitle(nextName.trim());
+  if (!cleaned) return;
+  content.setAttribute('data-base-title', cleaned);
+  updatePlanTabHeader(index);
+  saveData();
+}
 function renderPlans(plans = []) {
   const headerWrapper = document.getElementById('planTabsHeader');
   const containerWrapper = document.getElementById('planTabsContainer');
@@ -1696,6 +1709,14 @@ function renderPlans(plans = []) {
     btn.innerText = displayTitle;
     btn.onclick = () => switchPlanTab(index);
     item.appendChild(btn);
+
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'rename-tab-btn';
+    renameBtn.innerHTML = '✎';
+    renameBtn.title = 'Rename Cycle';
+    renameBtn.onclick = (e) => { e.stopPropagation(); renamePlanCycle(index); };
+    item.appendChild(renameBtn);
 
     const delBtn = document.createElement('button');
     delBtn.className = 'delete-tab-btn';
