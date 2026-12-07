@@ -18,6 +18,9 @@
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
 
+    <!-- PDF.js para leitura de documentos PDF no navegador -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
     <style>
         @font-face {
             font-family: 'Harlow Solid';
@@ -81,6 +84,71 @@
             text-align: center;
             color: var(--brand-purple-dark);
             font-weight: normal;
+        }
+
+        /* Modal/Drawer oculto para importação exclusiva da professora */
+        .hidden-importer-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(26, 26, 26, 0.55);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .hidden-importer-overlay.open {
+            display: flex;
+        }
+
+        .hidden-importer-modal {
+            background: var(--card-bg);
+            border: 2px solid var(--brand-purple-dark);
+            border-radius: 14px;
+            max-width: 640px;
+            width: 100%;
+            padding: 24px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .hidden-importer-modal h2 {
+            margin: 0;
+            font-size: 1.8rem;
+            color: var(--brand-purple-dark);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .hidden-importer-modal textarea {
+            width: 100%;
+            min-height: 120px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 10px;
+            font-family: 'Century Gothic', sans-serif;
+            font-size: 0.82rem;
+            background: var(--input-bg);
+            color: var(--brand-dark);
+            box-sizing: border-box;
+        }
+
+        .importer-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .importer-feedback {
+            font-size: 0.82rem;
+            color: var(--brand-red);
+            font-weight: bold;
+            min-height: 18px;
         }
 
         .toolbar-wrapper {
@@ -349,6 +417,42 @@
             display: block;
         }
 
+        .tab-date-range {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px;
+            align-items: center;
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            font-size: 0.85rem;
+        }
+
+        .tab-date-range label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: bold;
+            color: var(--brand-purple-dark);
+        }
+
+        .tab-date-range input[type="date"] {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-family: 'Century Gothic', sans-serif;
+            font-size: 0.85rem;
+            background: #FFFFFF;
+            color: var(--brand-dark);
+            outline: none;
+        }
+
+        .tab-date-range input[type="date"]:focus {
+            border-color: var(--brand-red);
+        }
+
         .add-tab-btn {
             background: transparent;
             border: 1px dashed var(--brand-purple-dark);
@@ -504,6 +608,14 @@
 
         .btn:hover {
             background-color: var(--brand-purple-dark);
+        }
+
+        .btn-secondary {
+            background-color: var(--brand-purple-dark);
+        }
+
+        .btn-secondary:hover {
+            background-color: var(--brand-purple-mid);
         }
 
         .btn-delete {
@@ -926,6 +1038,26 @@
         </div>
     </div>
 
+    <!-- Modal Oculto de Importação (Somente Professora via Ctrl+Shift+U) -->
+    <div class="hidden-importer-overlay" id="hiddenImporterOverlay" aria-hidden="true">
+        <div class="hidden-importer-modal">
+            <h2>
+                <span>Import Placement & 4-Week Plan</span>
+                <button type="button" class="delete-topic-btn" onclick="closeHiddenImporter()" title="Close">×</button>
+            </h2>
+            <p style="margin: 0; font-size: 0.85rem; color: var(--brand-dark);">
+                Select a PDF/text file in the Placement & Study Plan format or paste the text below to populate <b>Placement Chat</b> (from Summary) and create a new <b>4 Week Plan</b> cycle tab.
+            </p>
+            <input type="file" id="placementDocFileInput" accept=".pdf,.txt,.md" style="font-size: 0.85rem;">
+            <textarea id="placementDocTextInput" placeholder="Extracted or pasted document text will appear here..."></textarea>
+            <div class="importer-feedback" id="importerFeedback"></div>
+            <div class="importer-actions">
+                <button type="button" class="btn btn-secondary" onclick="closeHiddenImporter()">Cancel</button>
+                <button type="button" class="btn" onclick="applyPlacementDocumentImport()">Apply to Panel</button>
+            </div>
+        </div>
+    </div>
+
     <div class="toolbar-wrapper">
         <div class="format-toolbar" id="formatToolbar">
             <button class="format-btn" onclick="formatText('bold')" title="Negrito"><b>B</b></button>
@@ -949,24 +1081,60 @@
     </div>
 
     <script>
-        // =========================================================================
-        // NOME DO ALUNO NO FIREBASE (VIA URL ?aluno=nome OU PADRAO)
-        // =========================================================================
-        const urlParams = new URLSearchParams(window.location.search);
-        const STUDENT_DOCUMENT_NAME = (urlParams.get('aluno') || '').trim() || "aluno_nome";
-
         const firebaseConfig = {
-            apiKey: "AIzaSyC2pSWdBIREaPmpOvaiNzWGUuCEupxp1c",
-            authDomain: "studendtrackerpanel.firebaseapp.com",
-            projectId: "studendtrackerpanel",
-            storageBucket: "studendtrackerpanel.firebasestorage.app",
-            messagingSenderId: "1004678184015",
-            appId: "1:1004678184015:web:be965625c08d8ee73ffe3a"
+            apiKey: "AIzaSyCqGSUBBkQzLhG7BAHPFDhKUD9wAIN5wVg",
+            authDomain: "julianawiiraenglishlessons.firebaseapp.com",
+            projectId: "julianawiiraenglishlessons",
+            storageBucket: "julianawiiraenglishlessons.firebasestorage.app",
+            messagingSenderId: "781561866634",
+            appId: "1:781561866634:web:fab1f4d233c87ecab34073"
         };
 
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
-        const docRef = db.collection("tracker").doc(STUDENT_DOCUMENT_NAME);
+
+        // Chave secreta para revelar o importador oculto apenas para a professora
+        const TEACHER_IMPORT_SECRET = "teacherUpload2026";
+        const TEACHER_IMPORT_SESSION_KEY = "juwiira_teacher_import_unlocked";
+
+        // Permite isolar por aluno via ?student=... ou ?doc=..., mantendo "studentData" por padrão para não perder dados existentes
+        function resolveStudentDocId() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const rawParam = (params.get("student") || params.get("doc") || "").trim();
+                if (!rawParam) return "studentData";
+                const safeId = rawParam.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
+                return safeId || "studentData";
+            } catch (_) {
+                return "studentData";
+            }
+        }
+
+        const STUDENT_DOC_ID = resolveStudentDocId();
+        const docRef = db.collection("tracker").doc(STUDENT_DOC_ID);
+
+        const STORAGE_ACTIVE_PLAN_KEY = `juwiira_active_plan_index_${STUDENT_DOC_ID}`;
+        const STORAGE_ACTIVE_MONTH_KEY = `juwiira_active_month_index_${STUDENT_DOC_ID}`;
+
+        if (window.pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        }
+
+        function loadSavedTabIndex(key) {
+            try {
+                const raw = localStorage.getItem(key);
+                const parsed = parseInt(raw, 10);
+                return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+            } catch (_) {
+                return 0;
+            }
+        }
+
+        function saveTabIndex(key, index) {
+            try {
+                localStorage.setItem(key, String(index));
+            } catch (_) {}
+        }
 
         function toggleAccordion(header) {
             const accordion = header.parentElement;
@@ -1040,68 +1208,257 @@
             saveData();
         }
 
-        function formatDate(dateStr) {
-            if (!dateStr) return '';
-            const parts = dateStr.split('-');
-            if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-            return dateStr;
+        // ============================================================
+        // IMPORTADOR OCULTO PARA A PROFESSORA (ATALHO: Ctrl+Shift+U)
+        // ============================================================
+        function isTeacherImportUnlocked() {
+            try {
+                return sessionStorage.getItem(TEACHER_IMPORT_SESSION_KEY) === "true";
+            } catch (_) {
+                return false;
+            }
         }
 
-        function addDaysToDateStr(dateStr, days) {
-            if (!dateStr) return '';
-            const parts = dateStr.split('-').map(Number);
-            if (parts.length !== 3) return '';
-            const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
-            const yyyy = dt.getUTCFullYear();
-            const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-            const dd = String(dt.getUTCDate()).padStart(2, '0');
-            return `${yyyy}-${mm}-${dd}`;
+        function unlockTeacherImport() {
+            try {
+                sessionStorage.setItem(TEACHER_IMPORT_SESSION_KEY, "true");
+            } catch (_) {}
         }
 
-        function buildPlanCycleTabLabel(index, savedTitle) {
-            const cycleNum = index + 1;
-            const startWeek = (index * 4) + 1;
-            const endWeek = startWeek + 3;
-            const defaultLabel = `Cycle ${cycleNum} (Weeks ${startWeek}-${endWeek})`;
+        function openHiddenImporter() {
+            const overlay = document.getElementById("hiddenImporterOverlay");
+            const feedback = document.getElementById("importerFeedback");
+            if (feedback) feedback.innerText = "";
+            overlay.classList.add("open");
+            overlay.setAttribute("aria-hidden", "false");
+        }
 
-            const headerStart = document.getElementById('field-start')?.value || '';
-            let dateRangeLabel = '';
-            if (headerStart) {
-                const cycleStart = addDaysToDateStr(headerStart, index * 28);
-                const cycleEnd = addDaysToDateStr(headerStart, (index * 28) + 27);
-                if (cycleStart && cycleEnd) {
-                    dateRangeLabel = `${formatDate(cycleStart)} - ${formatDate(cycleEnd)}`;
+        function closeHiddenImporter() {
+            const overlay = document.getElementById("hiddenImporterOverlay");
+            overlay.classList.remove("open");
+            overlay.setAttribute("aria-hidden", "true");
+        }
+
+        document.addEventListener("keydown", (event) => {
+            const isShortcut = (event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === "U" || event.key === "u");
+            if (!isShortcut) return;
+
+            event.preventDefault();
+            if (!isTeacherImportUnlocked()) {
+                const typedCode = prompt("Restricted teacher access code:");
+                if (typedCode !== TEACHER_IMPORT_SECRET) {
+                    if (typedCode !== null) alert("Invalid access code.");
+                    return;
                 }
+                unlockTeacherImport();
             }
 
-            if (savedTitle && !/^Cycle \d+(\s*\(Weeks \d+-\d+\))?(\s*•.*)?$/i.test(savedTitle.trim())) {
-                return dateRangeLabel ? `${savedTitle.trim()} • ${dateRangeLabel}` : savedTitle.trim();
+            const overlay = document.getElementById("hiddenImporterOverlay");
+            if (overlay.classList.contains("open")) {
+                closeHiddenImporter();
+            } else {
+                openHiddenImporter();
+            }
+        });
+
+        async function extractTextFromPdfFile(file) {
+            if (!window.pdfjsLib) {
+                throw new Error("PDF reader library not available.");
+            }
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            const pagesText = [];
+
+            for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                const page = await pdf.getPage(pageNum);
+                const textContent = await page.getTextContent();
+                const items = textContent.items || [];
+
+                // Agrupa por linha aproximada usando coordenada Y decrescente
+                const linesMap = new Map();
+                items.forEach((item) => {
+                    if (!item.str || !item.str.trim()) return;
+                    const y = item.transform && typeof item.transform[5] === "number"
+                        ? Math.round(item.transform[5] / 4) * 4
+                        : 0;
+                    const x = item.transform && typeof item.transform[4] === "number"
+                        ? item.transform[4]
+                        : 0;
+                    if (!linesMap.has(y)) linesMap.set(y, []);
+                    linesMap.get(y).push({ x, str: item.str.trim() });
+                });
+
+                const sortedYs = Array.from(linesMap.keys()).sort((a, b) => b - a);
+                const pageLines = sortedYs.map((y) => {
+                    const row = linesMap.get(y).sort((a, b) => a.x - b.x);
+                    return row.map((r) => r.str).join(" ");
+                });
+
+                pagesText.push(pageLines.join("\n"));
             }
 
-            return dateRangeLabel ? `${defaultLabel} • ${dateRangeLabel}` : defaultLabel;
+            return pagesText.join("\n\n");
         }
 
-        function buildMonthTabLabel(mIndex, savedTitle, cards = []) {
-            const defaultLabel = `Month ${mIndex + 1}`;
-            const dates = (cards || [])
-                .map(c => c.date)
-                .filter(Boolean)
-                .sort();
+        document.getElementById("placementDocFileInput").addEventListener("change", async (e) => {
+            const file = e.target.files && e.target.files[0];
+            const feedback = document.getElementById("importerFeedback");
+            const textarea = document.getElementById("placementDocTextInput");
+            if (!file) return;
 
-            let dateSuffix = '';
-            if (dates.length > 0) {
-                const firstFormatted = formatDate(dates[0]);
-                const lastFormatted = formatDate(dates[dates.length - 1]);
-                dateSuffix = firstFormatted === lastFormatted
-                    ? ` (${firstFormatted})`
-                    : ` (${firstFormatted} - ${lastFormatted})`;
+            feedback.innerText = "Reading document...";
+            try {
+                let extractedText = "";
+                if (file.name.toLowerCase().endsWith(".pdf")) {
+                    extractedText = await extractTextFromPdfFile(file);
+                } else {
+                    extractedText = await file.text();
+                }
+                textarea.value = extractedText;
+                feedback.innerText = "Document loaded. Review and click 'Apply to Panel'.";
+            } catch (err) {
+                console.error("Error reading document:", err);
+                feedback.innerText = "Could not automatically read PDF. You can paste the text manually below.";
+            }
+        });
+
+        function formatLinesToHtml(rawBlock) {
+            const cleanLines = (rawBlock || "")
+                .split(/\r?\n/)
+                .map((line) => line.replace(/^\s*\|\s*/, "").trim())
+                .filter((line) => line && line !== "|" && !/^Skull of English$/i.test(line));
+
+            if (cleanLines.length === 0) return "";
+
+            const bulletLines = cleanLines.filter((l) => /^[•\-*]\s*/.test(l));
+            if (bulletLines.length >= 2 && bulletLines.length / cleanLines.length >= 0.5) {
+                const itemsHtml = cleanLines.map((l) => {
+                    const itemText = l.replace(/^[•\-*]\s*/, "").trim();
+                    return `<li>${escapeHtml(itemText)}</li>`;
+                }).join("");
+                return `<ul>${itemsHtml}</ul>`;
             }
 
-            const baseTitle = (savedTitle || defaultLabel)
-                .replace(/\s*\(\d{2}\/\d{2}\/\d{4}(\s*-\s*\d{2}\/\d{2}\/\d{4})?\)\s*$/, '')
-                .trim() || defaultLabel;
+            return cleanLines.map((l) => {
+                const itemText = l.replace(/^[•\-*]\s*/, "").trim();
+                return `<p>${escapeHtml(itemText)}</p>`;
+            }).join("");
+        }
 
-            return `${baseTitle}${dateSuffix}`;
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function parsePlacementDocument(rawText) {
+            const text = (rawText || "").replace(/\r\n/g, "\n");
+
+            const studentMatch = text.match(/Student:\s*([^\n]+)/i);
+            const studentName = studentMatch ? studentMatch[1].trim() : "";
+
+            // Extrai seção Summary -> Placement Chat
+            const summarySectionMatch = text.match(/Summary[\s\S]*?(?=4 Week Plan|Proposed schedule|$)/i);
+            const summaryText = summarySectionMatch ? summarySectionMatch[0] : text;
+
+            const goalsMatch = summaryText.match(/Your goals:\s*([\s\S]*?)(?=You are concerned with:|Your general interaction|$)/i);
+            const concernedMatch = summaryText.match(/You are concerned with:\s*([\s\S]*?)(?=Your general interaction with the language|Your general interaction|What works for you:|$)/i);
+            const interactionMatch = summaryText.match(/Your general interaction with (?:the )?language(?:\s+is\/has\s+been)?:\s*([\s\S]*?)(?=What works for you:|Teacher observations:|$)/i);
+            const worksMatch = summaryText.match(/What works for you:\s*([\s\S]*?)(?=Teacher observations:|$)/i);
+            const observationsMatch = summaryText.match(/Teacher observations:\s*([\s\S]*?)(?=Skull of English|4 Week Plan|Proposed schedule|$)/i);
+
+            // Extrai seção 4 Week Plan
+            const planSectionMatch = text.match(/4 Week Plan[\s\S]*?(?=Proposed schedule|$)/i);
+            const planText = planSectionMatch ? planSectionMatch[0] : "";
+
+            const nowMatch = planText.match(/What you can do now\s*([\s\S]*?)(?=What we will work on|$)/i);
+            const workMatch = planText.match(/What we will work on\s*([\s\S]*?)(?=What you will do after 4 weeks|$)/i);
+            const afterMatch = planText.match(/What you will do after 4\s*weeks\s*([\s\S]*?)(?=After 4 weeks, we can start working on:|$)/i);
+            const nextMatch = planText.match(/After 4 weeks, we can start working on:\s*([\s\S]*?)(?=Skull of English|Proposed schedule|$)/i);
+
+            return {
+                studentName,
+                placementChat: {
+                    goals: formatLinesToHtml(goalsMatch ? goalsMatch[1] : ""),
+                    concerned: formatLinesToHtml(concernedMatch ? concernedMatch[1] : ""),
+                    interaction: formatLinesToHtml(interactionMatch ? interactionMatch[1] : ""),
+                    works: formatLinesToHtml(worksMatch ? worksMatch[1] : ""),
+                    observations: formatLinesToHtml(observationsMatch ? observationsMatch[1] : "")
+                },
+                fourWeekPlan: {
+                    now: formatLinesToHtml(nowMatch ? nowMatch[1] : ""),
+                    work: formatLinesToHtml(workMatch ? workMatch[1] : ""),
+                    after: formatLinesToHtml(afterMatch ? afterMatch[1] : ""),
+                    next: formatLinesToHtml(nextMatch ? nextMatch[1] : "")
+                }
+            };
+        }
+
+        function setEditableIfPresent(elementId, htmlValue) {
+            const el = document.getElementById(elementId);
+            if (!el || !htmlValue) return;
+            el.innerHTML = htmlValue;
+        }
+
+        function applyPlacementDocumentImport() {
+            const rawText = document.getElementById("placementDocTextInput").value.trim();
+            const feedback = document.getElementById("importerFeedback");
+            if (!rawText) {
+                feedback.innerText = "Please select a document or paste its text first.";
+                return;
+            }
+
+            const parsed = parsePlacementDocument(rawText);
+
+            // Preenche Student apenas se estiver vazio para não sobrescrever dados já salvos
+            const studentInput = document.getElementById("field-student");
+            if (parsed.studentName && !studentInput.value.trim()) {
+                studentInput.value = parsed.studentName;
+            }
+
+            // Preenche campos do Placement Chat com os dados do Summary
+            setEditableIfPresent("chat-goals", parsed.placementChat.goals);
+            setEditableIfPresent("chat-concerned", parsed.placementChat.concerned);
+            setEditableIfPresent("chat-interaction", parsed.placementChat.interaction);
+            setEditableIfPresent("chat-works", parsed.placementChat.works);
+            setEditableIfPresent("chat-observations", parsed.placementChat.observations);
+
+            // Expande o Placement Chat se estiver recolhido
+            document.getElementById("placementChatCard").classList.remove("collapsed");
+
+            // Adiciona nova aba de 4-Week Cycle no 4 Week Plan preservando ciclos anteriores
+            const existingPlans = getPlansData();
+            const nextCycleNum = existingPlans.length + 1;
+            const startWeek = (existingPlans.length * 4) + 1;
+            const endWeek = startWeek + 3;
+            const newTitle = `Cycle ${nextCycleNum} (Weeks ${startWeek}-${endWeek})`;
+
+            existingPlans.push({
+                title: newTitle,
+                baseTitle: newTitle,
+                startDate: "",
+                endDate: "",
+                now: parsed.fourWeekPlan.now,
+                work: parsed.fourWeekPlan.work,
+                after: parsed.fourWeekPlan.after,
+                next: parsed.fourWeekPlan.next
+            });
+
+            activePlanIndex = existingPlans.length - 1;
+            saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
+            renderPlans(existingPlans);
+
+            // Abre o acordeão do 4 Week Plan para facilitar visualização
+            const planAccordion = document.getElementById("planTabsHeader").closest(".accordion");
+            if (planAccordion) planAccordion.classList.add("active");
+
+            saveData();
+            feedback.innerText = "Placement Chat updated and new 4-Week Cycle added!";
+            setTimeout(() => {
+                closeHiddenImporter();
+            }, 700);
         }
 
         const linkDiv = document.getElementById('field-link');
@@ -1125,6 +1482,50 @@
             }
             saveData();
         });
+
+        function formatDate(dateStr) {
+            if (!dateStr) return '';
+            const parts = dateStr.split('-');
+            if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+            return dateStr;
+        }
+
+        function stripDateSuffixFromTitle(rawTitle) {
+            if (!rawTitle) return '';
+            return rawTitle.replace(/\s*\([^()]*\d{2}\/\d{2}\/\d{4}[^()]*\)\s*$/, '').trim();
+        }
+
+        function buildTabDisplayTitle(baseTitle, startDate, endDate, fallbackLabel) {
+            const cleanBase = stripDateSuffixFromTitle(baseTitle) || fallbackLabel;
+            const startFmt = startDate ? formatDate(startDate) : '';
+            const endFmt = endDate ? formatDate(endDate) : '';
+
+            if (startFmt && endFmt) {
+                return `${cleanBase} (${startFmt} - ${endFmt})`;
+            }
+            if (startFmt) {
+                return `${cleanBase} (${startFmt})`;
+            }
+            if (endFmt) {
+                return `${cleanBase} (${endFmt})`;
+            }
+            return cleanBase;
+        }
+
+        function sortSessionsNewestFirst(cards = []) {
+            return [...cards].sort((a, b) => {
+                const dateA = (a && a.date) ? a.date.trim() : '';
+                const dateB = (b && b.date) ? b.date.trim() : '';
+
+                if (!dateA && !dateB) return 0;
+                if (!dateA) return -1;
+                if (!dateB) return 1;
+
+                if (dateA > dateB) return -1;
+                if (dateA < dateB) return 1;
+                return 0;
+            });
+        }
 
         let saveTimeout = null;
 
@@ -1163,15 +1564,22 @@
             }, 600);
         }
 
-        let activePlanIndex = 0;
+        let activePlanIndex = loadSavedTabIndex(STORAGE_ACTIVE_PLAN_KEY);
 
         function getPlansData() {
             const plans = [];
+            const tabButtons = document.querySelectorAll('#planTabsHeader .tab-btn');
             document.querySelectorAll('#planTabsContainer .tab-content').forEach((content, index) => {
-                const tabBtn = document.querySelectorAll('#planTabsHeader .tab-btn')[index];
-                const rawTitle = (tabBtn?.innerText || '').split(' • ')[0].trim();
+                const baseTitle = content.getAttribute('data-base-title') || (tabButtons[index] ? tabButtons[index].innerText : `Cycle ${index + 1}`);
+                const startDate = content.querySelector('.plan-start-date') ? content.querySelector('.plan-start-date').value : '';
+                const endDate = content.querySelector('.plan-end-date') ? content.querySelector('.plan-end-date').value : '';
+                const displayTitle = buildTabDisplayTitle(baseTitle, startDate, endDate, `Cycle ${index + 1}`);
+
                 plans.push({
-                    title: rawTitle,
+                    title: displayTitle,
+                    baseTitle: stripDateSuffixFromTitle(baseTitle) || `Cycle ${index + 1}`,
+                    startDate: startDate || '',
+                    endDate: endDate || '',
                     now: content.querySelector('.plan-now').innerHTML || '',
                     work: content.querySelector('.plan-work').innerHTML || '',
                     after: content.querySelector('.plan-after').innerHTML || '',
@@ -1181,11 +1589,17 @@
             return plans;
         }
 
-        function refreshPlanTabLabels() {
-            document.querySelectorAll('#planTabsHeader .tab-btn').forEach((btn, index) => {
-                const currentBase = (btn.innerText || '').split(' • ')[0].trim();
-                btn.innerText = buildPlanCycleTabLabel(index, currentBase);
-            });
+        function updatePlanTabHeader(index) {
+            const contents = document.querySelectorAll('#planTabsContainer .tab-content');
+            const buttons = document.querySelectorAll('#planTabsHeader .tab-btn');
+            const content = contents[index];
+            const btn = buttons[index];
+            if (!content || !btn) return;
+
+            const baseTitle = content.getAttribute('data-base-title') || `Cycle ${index + 1}`;
+            const startDate = content.querySelector('.plan-start-date') ? content.querySelector('.plan-start-date').value : '';
+            const endDate = content.querySelector('.plan-end-date') ? content.querySelector('.plan-end-date').value : '';
+            btn.innerText = buildTabDisplayTitle(baseTitle, startDate, endDate, `Cycle ${index + 1}`);
         }
 
         function renderPlans(plans = []) {
@@ -1196,18 +1610,24 @@
             containerWrapper.innerHTML = '';
 
             if (!plans || plans.length === 0) {
-                plans = [{ title: 'Cycle 1 (Weeks 1-4)', now: '', work: '', after: '', next: '' }];
+                plans = [{ title: 'Cycle 1 (Weeks 1-4)', baseTitle: 'Cycle 1 (Weeks 1-4)', startDate: '', endDate: '', now: '', work: '', after: '', next: '' }];
             }
 
             if (activePlanIndex >= plans.length) activePlanIndex = plans.length - 1;
+            if (activePlanIndex < 0) activePlanIndex = 0;
 
             plans.forEach((p, index) => {
+                const baseTitle = stripDateSuffixFromTitle(p.baseTitle || p.title) || `Cycle ${index + 1}`;
+                const startDate = p.startDate || '';
+                const endDate = p.endDate || '';
+                const displayTitle = buildTabDisplayTitle(baseTitle, startDate, endDate, `Cycle ${index + 1}`);
+
                 const item = document.createElement('div');
                 item.className = `tab-item ${index === activePlanIndex ? 'active' : ''}`;
                 
                 const btn = document.createElement('button');
                 btn.className = 'tab-btn';
-                btn.innerText = buildPlanCycleTabLabel(index, p.title);
+                btn.innerText = displayTitle;
                 btn.onclick = () => switchPlanTab(index);
                 item.appendChild(btn);
 
@@ -1225,7 +1645,12 @@
 
                 const content = document.createElement('div');
                 content.className = `tab-content ${index === activePlanIndex ? 'active' : ''}`;
+                content.setAttribute('data-base-title', baseTitle);
                 content.innerHTML = `
+                    <div class="tab-date-range">
+                        <label>Cycle Start Date: <input type="date" class="plan-start-date" value="${startDate}"></label>
+                        <label>Cycle End Date: <input type="date" class="plan-end-date" value="${endDate}"></label>
+                    </div>
                     <div class="table-responsive">
                         <table>
                             <thead>
@@ -1247,6 +1672,20 @@
                         </table>
                     </div>
                 `;
+
+                const startInput = content.querySelector('.plan-start-date');
+                const endInput = content.querySelector('.plan-end-date');
+                [startInput, endInput].forEach(dateEl => {
+                    dateEl.addEventListener('input', () => {
+                        updatePlanTabHeader(index);
+                        saveData();
+                    });
+                    dateEl.addEventListener('change', () => {
+                        updatePlanTabHeader(index);
+                        saveData();
+                    });
+                });
+
                 content.querySelectorAll('[contenteditable="true"]').forEach(el => {
                     el.addEventListener('input', saveData);
                     el.addEventListener('blur', saveData);
@@ -1263,6 +1702,7 @@
 
         function switchPlanTab(index) {
             activePlanIndex = index;
+            saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, index);
             document.querySelectorAll('#planTabsHeader .tab-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
             });
@@ -1276,13 +1716,18 @@
             const nextCycleNum = plans.length + 1;
             const startWeek = (plans.length * 4) + 1;
             const endWeek = startWeek + 3;
+            const defaultTitle = `Cycle ${nextCycleNum} (Weeks ${startWeek}-${endWeek})`;
             
             plans.push({
-                title: `Cycle ${nextCycleNum} (Weeks ${startWeek}-${endWeek})`,
+                title: defaultTitle,
+                baseTitle: defaultTitle,
+                startDate: '',
+                endDate: '',
                 now: '', work: '', after: '', next: ''
             });
             
             activePlanIndex = plans.length - 1;
+            saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
             renderPlans(plans);
             saveData();
         }
@@ -1293,55 +1738,161 @@
                 alert("You must keep at least one cycle.");
                 return;
             }
-            if (!confirm("Are you sure you want to delete this cycle?")) return;
             plans.splice(index, 1);
             if (activePlanIndex >= plans.length) activePlanIndex = plans.length - 1;
+            saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
             renderPlans(plans);
             saveData();
         }
 
-        let activeSessionMonthIndex = 0;
+        let activeSessionMonthIndex = loadSavedTabIndex(STORAGE_ACTIVE_MONTH_KEY);
+
+        function extractMonthCardsFromDom(monthContent) {
+            const cards = [];
+            monthContent.querySelectorAll('.session-card-accordion').forEach(card => {
+                cards.push({
+                    date: card.querySelector('.card-date').value || '',
+                    topic: card.querySelector('.card-topic').value || '',
+                    objectives: card.querySelector('.card-objectives').innerHTML || '',
+                    covered: card.querySelector('.card-covered').innerHTML || '',
+                    grammar: card.querySelector('.card-grammar').innerHTML || '',
+                    vocab: card.querySelector('.card-vocab').innerHTML || '',
+                    pronunciation: card.querySelector('.card-pronunciation').innerHTML || '',
+                    observations: card.querySelector('.card-observations').innerHTML || '',
+                    nextSession: card.querySelector('.card-next-session').innerHTML || '',
+                    studentNotes: card.querySelector('.card-student').innerHTML || '',
+                    isOpen: card.classList.contains('open')
+                });
+            });
+            return sortSessionsNewestFirst(cards);
+        }
 
         function getSessionMonthsData() {
             const months = [];
+            const tabButtons = document.querySelectorAll('#sessionTabsHeader .tab-btn');
             document.querySelectorAll('#sessionTabsContainer .tab-content').forEach((monthContent, mIndex) => {
-                const cards = [];
-                monthContent.querySelectorAll('.session-card-accordion').forEach(card => {
-                    cards.push({
-                        date: card.querySelector('.card-date').value || '',
-                        topic: card.querySelector('.card-topic').value || '',
-                        objectives: card.querySelector('.card-objectives').innerHTML || '',
-                        covered: card.querySelector('.card-covered').innerHTML || '',
-                        grammar: card.querySelector('.card-grammar').innerHTML || '',
-                        vocab: card.querySelector('.card-vocab').innerHTML || '',
-                        pronunciation: card.querySelector('.card-pronunciation').innerHTML || '',
-                        observations: card.querySelector('.card-observations').innerHTML || '',
-                        nextSession: card.querySelector('.card-next-session').innerHTML || '',
-                        studentNotes: card.querySelector('.card-student').innerHTML || '',
-                        isOpen: card.classList.contains('open')
-                    });
-                });
-                const tabBtn = document.querySelectorAll('#sessionTabsHeader .tab-btn')[mIndex];
-                const cleanTitle = (tabBtn?.innerText || `Month ${mIndex + 1}`)
-                    .replace(/\s*\(\d{2}\/\d{2}\/\d{4}(\s*-\s*\d{2}\/\d{2}\/\d{4})?\)\s*$/, '')
-                    .trim();
+                const baseTitle = monthContent.getAttribute('data-base-title') || (tabButtons[mIndex] ? tabButtons[mIndex].innerText : `Month ${mIndex + 1}`);
+                const startDate = monthContent.querySelector('.month-start-date') ? monthContent.querySelector('.month-start-date').value : '';
+                const endDate = monthContent.querySelector('.month-end-date') ? monthContent.querySelector('.month-end-date').value : '';
+                const displayTitle = buildTabDisplayTitle(baseTitle, startDate, endDate, `Month ${mIndex + 1}`);
+
                 months.push({
-                    title: cleanTitle || `Month ${mIndex + 1}`,
-                    cards: cards
+                    title: displayTitle,
+                    baseTitle: stripDateSuffixFromTitle(baseTitle) || `Month ${mIndex + 1}`,
+                    startDate: startDate || '',
+                    endDate: endDate || '',
+                    cards: extractMonthCardsFromDom(monthContent)
                 });
             });
             return months;
         }
 
-        function refreshMonthTabLabel(mIndex) {
-            const tabBtn = document.querySelectorAll('#sessionTabsHeader .tab-btn')[mIndex];
-            const monthContent = document.querySelectorAll('#sessionTabsContainer .tab-content')[mIndex];
-            if (!tabBtn || !monthContent) return;
+        function updateMonthTabHeader(mIndex) {
+            const contents = document.querySelectorAll('#sessionTabsContainer .tab-content');
+            const buttons = document.querySelectorAll('#sessionTabsHeader .tab-btn');
+            const content = contents[mIndex];
+            const btn = buttons[mIndex];
+            if (!content || !btn) return;
 
-            const cards = Array.from(monthContent.querySelectorAll('.session-card-accordion')).map(card => ({
-                date: card.querySelector('.card-date')?.value || ''
-            }));
-            tabBtn.innerText = buildMonthTabLabel(mIndex, tabBtn.innerText, cards);
+            const baseTitle = content.getAttribute('data-base-title') || `Month ${mIndex + 1}`;
+            const startDate = content.querySelector('.month-start-date') ? content.querySelector('.month-start-date').value : '';
+            const endDate = content.querySelector('.month-end-date') ? content.querySelector('.month-end-date').value : '';
+            btn.innerText = buildTabDisplayTitle(baseTitle, startDate, endDate, `Month ${mIndex + 1}`);
+        }
+
+        function createSessionCardElement(c = {}, isOpenDefault = false, index = 0) {
+            const cardDiv = document.createElement('div');
+            const isOpen = c.isOpen !== undefined ? c.isOpen : (index === 0 || isOpenDefault);
+            cardDiv.className = `session-card-accordion ${isOpen ? 'open' : ''}`;
+            
+            const titleText = (c.date || c.topic) ? `${c.date ? formatDate(c.date) : ''} ${c.topic ? '— ' + c.topic : ''}` : `New Session`;
+
+            cardDiv.innerHTML = `
+                <div class="session-accordion-header" onclick="toggleSessionAccordion(this)">
+                    <span class="card-title-text">${titleText}</span>
+                </div>
+                <div class="session-accordion-body">
+                    <label>Session Date:</label>
+                    <input type="date" class="card-date" value="${c.date || ''}">
+                    
+                    <label>Topic:</label>
+                    <input type="text" class="card-topic" value="${c.topic || ''}" placeholder="e.g. Past Perfect" oninput="updateCardHeader(this)">
+                    
+                    <label>Session Objectives:</label>
+                    <div class="card-objectives" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.objectives || ''}</div>
+
+                    <label>Covered in session:</label>
+                    <div class="card-covered" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.covered || ''}</div>
+                    
+                    <label>Teacher Notes:</label>
+                    <div class="table-responsive">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width: 33.33%;">Grammar and Structure</th>
+                                    <th style="width: 33.33%;">Vocabulary</th>
+                                    <th style="width: 33.33%;">Pronunciation</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td contenteditable="true" class="card-grammar">${c.grammar || ''}</td>
+                                    <td contenteditable="true" class="card-vocab">${c.vocab || ''}</td>
+                                    <td contenteditable="true" class="card-pronunciation">${c.pronunciation || ''}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <label>Observations:</label>
+                    <div class="card-observations" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.observations || ''}</div>
+
+                    <label>For next session:</label>
+                    <div class="card-next-session" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.nextSession || ''}</div>
+
+                    <label>Student notes (optional):</label>
+                    <div class="card-student" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.studentNotes || ''}</div>
+                    
+                    <button class="btn btn-delete" onclick="removeCard(this)">Delete Session</button>
+                </div>
+            `;
+
+            const dateInput = cardDiv.querySelector('.card-date');
+            dateInput.addEventListener('change', (e) => {
+                updateCardHeader(e.target);
+                const cardsContainer = cardDiv.closest('.cards-container');
+                if (cardsContainer) {
+                    reorderCardsInContainer(cardsContainer);
+                }
+                saveData();
+            });
+
+            cardDiv.querySelectorAll('[contenteditable="true"], input').forEach(el => {
+                el.addEventListener('input', saveData);
+                el.addEventListener('blur', saveData);
+            });
+
+            return cardDiv;
+        }
+
+        function reorderCardsInContainer(cardsContainer) {
+            const activeEl = document.activeElement;
+            const isInsideContainer = activeEl && cardsContainer.contains(activeEl);
+            if (isInsideContainer) return;
+
+            const cardItems = Array.from(cardsContainer.querySelectorAll('.session-card-accordion'));
+            cardItems.sort((a, b) => {
+                const dateA = (a.querySelector('.card-date')?.value || '').trim();
+                const dateB = (b.querySelector('.card-date')?.value || '').trim();
+                if (!dateA && !dateB) return 0;
+                if (!dateA) return -1;
+                if (!dateB) return 1;
+                if (dateA > dateB) return -1;
+                if (dateA < dateB) return 1;
+                return 0;
+            });
+
+            cardItems.forEach(item => cardsContainer.appendChild(item));
         }
 
         function renderSessionMonths(months = []) {
@@ -1352,18 +1903,24 @@
             containerWrapper.innerHTML = '';
 
             if (!months || months.length === 0) {
-                months = [{ title: 'Month 1', cards: [{date: '', topic: '', objectives: '', covered: '', grammar: '', vocab: '', pronunciation: '', observations: '', nextSession: '', studentNotes: '', isOpen: true}] }];
+                months = [{ title: 'Month 1', baseTitle: 'Month 1', startDate: '', endDate: '', cards: [{date: '', topic: '', objectives: '', covered: '', grammar: '', vocab: '', pronunciation: '', observations: '', nextSession: '', studentNotes: '', isOpen: true}] }];
             }
 
             if (activeSessionMonthIndex >= months.length) activeSessionMonthIndex = months.length - 1;
+            if (activeSessionMonthIndex < 0) activeSessionMonthIndex = 0;
 
             months.forEach((m, mIndex) => {
+                const baseTitle = stripDateSuffixFromTitle(m.baseTitle || m.title) || `Month ${mIndex + 1}`;
+                const startDate = m.startDate || '';
+                const endDate = m.endDate || '';
+                const displayTitle = buildTabDisplayTitle(baseTitle, startDate, endDate, `Month ${mIndex + 1}`);
+
                 const item = document.createElement('div');
                 item.className = `tab-item ${mIndex === activeSessionMonthIndex ? 'active' : ''}`;
 
                 const btn = document.createElement('button');
                 btn.className = 'tab-btn';
-                btn.innerText = buildMonthTabLabel(mIndex, m.title, m.cards || []);
+                btn.innerText = displayTitle;
                 btn.onclick = () => switchSessionMonthTab(mIndex);
                 item.appendChild(btn);
 
@@ -1381,74 +1938,39 @@
 
                 const content = document.createElement('div');
                 content.className = `tab-content ${mIndex === activeSessionMonthIndex ? 'active' : ''}`;
+                content.setAttribute('data-base-title', baseTitle);
+
+                const dateRangeBar = document.createElement('div');
+                dateRangeBar.className = 'tab-date-range';
+                dateRangeBar.innerHTML = `
+                    <label>Month Start Date: <input type="date" class="month-start-date" value="${startDate}"></label>
+                    <label>Month End Date: <input type="date" class="month-end-date" value="${endDate}"></label>
+                `;
+
+                const mStartInput = dateRangeBar.querySelector('.month-start-date');
+                const mEndInput = dateRangeBar.querySelector('.month-end-date');
+                [mStartInput, mEndInput].forEach(dateEl => {
+                    dateEl.addEventListener('input', () => {
+                        updateMonthTabHeader(mIndex);
+                        saveData();
+                    });
+                    dateEl.addEventListener('change', () => {
+                        updateMonthTabHeader(mIndex);
+                        saveData();
+                    });
+                });
+
+                content.appendChild(dateRangeBar);
                 
                 const cardsContainer = document.createElement('div');
                 cardsContainer.className = 'cards-container';
 
-                if (!m.cards || m.cards.length === 0) {
-                    m.cards = [{date: '', topic: '', objectives: '', covered: '', grammar: '', vocab: '', pronunciation: '', observations: '', nextSession: '', studentNotes: '', isOpen: true}];
-                }
+                let cardsList = (m.cards && m.cards.length > 0)
+                    ? sortSessionsNewestFirst(m.cards)
+                    : [{date: '', topic: '', objectives: '', covered: '', grammar: '', vocab: '', pronunciation: '', observations: '', nextSession: '', studentNotes: '', isOpen: true}];
 
-                m.cards.forEach((c, index) => {
-                    const cardDiv = document.createElement('div');
-                    const isOpen = c.isOpen !== undefined ? c.isOpen : (index === 0);
-                    cardDiv.className = `session-card-accordion ${isOpen ? 'open' : ''}`;
-                    
-                    const titleText = (c.date || c.topic) ? `${c.date ? formatDate(c.date) : ''} ${c.topic ? '— ' + c.topic : ''}` : `New Session`;
-
-                    cardDiv.innerHTML = `
-                        <div class="session-accordion-header" onclick="toggleSessionAccordion(this)">
-                            <span class="card-title-text">${titleText}</span>
-                        </div>
-                        <div class="session-accordion-body">
-                            <label>Session Date:</label>
-                            <input type="date" class="card-date" value="${c.date || ''}" onchange="updateCardHeader(this); refreshMonthTabLabel(${mIndex});">
-                            
-                            <label>Topic:</label>
-                            <input type="text" class="card-topic" value="${c.topic || ''}" placeholder="e.g. Past Perfect" oninput="updateCardHeader(this)">
-                            
-                            <label>Session Objectives:</label>
-                            <div class="card-objectives" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.objectives || ''}</div>
-
-                            <label>Covered in session:</label>
-                            <div class="card-covered" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.covered || ''}</div>
-                            
-                            <label>Teacher Notes:</label>
-                            <div class="table-responsive">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th style="width: 33.33%;">Grammar and Structure</th>
-                                            <th style="width: 33.33%;">Vocabulary</th>
-                                            <th style="width: 33.33%;">Pronunciation</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr>
-                                            <td contenteditable="true" class="card-grammar">${c.grammar || ''}</td>
-                                            <td contenteditable="true" class="card-vocab">${c.vocab || ''}</td>
-                                            <td contenteditable="true" class="card-pronunciation">${c.pronunciation || ''}</td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            <label>Observations:</label>
-                            <div class="card-observations" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.observations || ''}</div>
-
-                            <label>For next session:</label>
-                            <div class="card-next-session" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.nextSession || ''}</div>
-
-                            <label>Student notes (optional):</label>
-                            <div class="card-student" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;">${c.studentNotes || ''}</div>
-                            
-                            <button class="btn btn-delete" onclick="removeCard(this, ${mIndex})">Delete Session</button>
-                        </div>
-                    `;
-                    cardDiv.querySelectorAll('[contenteditable="true"], input').forEach(el => {
-                        el.addEventListener('input', saveData);
-                        el.addEventListener('blur', saveData);
-                    });
+                cardsList.forEach((c, index) => {
+                    const cardDiv = createSessionCardElement(c, false, index);
                     cardsContainer.appendChild(cardDiv);
                 });
 
@@ -1458,7 +1980,7 @@
                 addCardBtn.className = 'btn';
                 addCardBtn.style.marginTop = '16px';
                 addCardBtn.innerText = 'Adicionar Sessão';
-                addCardBtn.onclick = () => addCardToCurrentMonth(cardsContainer, mIndex);
+                addCardBtn.onclick = () => addCardToCurrentMonth(cardsContainer);
                 content.appendChild(addCardBtn);
 
                 containerWrapper.appendChild(content);
@@ -1473,6 +1995,7 @@
 
         function switchSessionMonthTab(index) {
             activeSessionMonthIndex = index;
+            saveTabIndex(STORAGE_ACTIVE_MONTH_KEY, index);
             document.querySelectorAll('#sessionTabsHeader .tab-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
             });
@@ -1483,11 +2006,16 @@
 
         function addNewSessionMonth() {
             const months = getSessionMonthsData();
+            const defaultTitle = `Month ${months.length + 1}`;
             months.push({
-                title: `Month ${months.length + 1}`,
+                title: defaultTitle,
+                baseTitle: defaultTitle,
+                startDate: '',
+                endDate: '',
                 cards: [{date: '', topic: '', objectives: '', covered: '', grammar: '', vocab: '', pronunciation: '', observations: '', nextSession: '', studentNotes: '', isOpen: true}]
             });
             activeSessionMonthIndex = months.length - 1;
+            saveTabIndex(STORAGE_ACTIVE_MONTH_KEY, activeSessionMonthIndex);
             renderSessionMonths(months);
             saveData();
         }
@@ -1498,73 +2026,19 @@
                 alert("You must keep at least one month log.");
                 return;
             }
-            if (!confirm("Are you sure you want to delete this month log?")) return;
             months.splice(index, 1);
             if (activeSessionMonthIndex >= months.length) activeSessionMonthIndex = months.length - 1;
+            saveTabIndex(STORAGE_ACTIVE_MONTH_KEY, activeSessionMonthIndex);
             renderSessionMonths(months);
             saveData();
         }
 
-        function addCardToCurrentMonth(wrapper, mIndex) {
+        function addCardToCurrentMonth(wrapper) {
             wrapper.querySelectorAll('.session-card-accordion').forEach(c => c.classList.remove('open'));
 
-            const div = document.createElement('div');
-            div.className = 'session-card-accordion open';
-            div.innerHTML = `
-                <div class="session-accordion-header" onclick="toggleSessionAccordion(this)">
-                    <span class="card-title-text">New Session</span>
-                </div>
-                <div class="session-accordion-body">
-                    <label>Session Date:</label>
-                    <input type="date" class="card-date" onchange="updateCardHeader(this); refreshMonthTabLabel(${mIndex});">
-                    
-                    <label>Topic:</label>
-                    <input type="text" class="card-topic" placeholder="e.g. Past Perfect" oninput="updateCardHeader(this)">
-                    
-                    <label>Session Objectives:</label>
-                    <div class="card-objectives" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;"></div>
-
-                    <label>Covered in session:</label>
-                    <div class="card-covered" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;"></div>
-                    
-                    <label>Teacher Notes:</label>
-                    <div class="table-responsive">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th style="width: 33.33%;">Grammar and Structure</th>
-                                    <th style="width: 33.33%;">Vocabulary</th>
-                                    <th style="width: 33.33%;">Pronunciation</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    <td contenteditable="true" class="card-grammar"></td>
-                                    <td contenteditable="true" class="card-vocab"></td>
-                                    <td contenteditable="true" class="card-pronunciation"></td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <label>Observations:</label>
-                    <div class="card-observations" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;"></div>
-
-                    <label>For next session:</label>
-                    <div class="card-next-session" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;"></div>
-
-                    <label>Student notes (optional):</label>
-                    <div class="card-student" contenteditable="true" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 10px; background: var(--input-bg); min-height: 50px; outline: none; font-size: 0.88rem;"></div>
-                    
-                    <button class="btn btn-delete" onclick="removeCard(this, ${mIndex})">Delete Session</button>
-                </div>
-            `;
-            div.querySelectorAll('[contenteditable="true"], input').forEach(el => {
-                el.addEventListener('input', saveData);
-                el.addEventListener('blur', saveData);
-            });
+            const div = createSessionCardElement({ isOpen: true }, true, 0);
             wrapper.prepend(div);
-            refreshMonthTabLabel(mIndex);
+            reorderCardsInContainer(wrapper);
             saveData();
         }
 
@@ -1578,12 +2052,8 @@
             titleSpan.innerText = titleText;
         }
 
-        function removeCard(btn, mIndex) {
-            if (!confirm("Are you sure you want to delete this session?")) return;
+        function removeCard(btn) {
             btn.closest('.session-card-accordion').remove();
-            if (typeof mIndex === 'number') {
-                refreshMonthTabLabel(mIndex);
-            }
             saveData();
         }
 
@@ -1780,27 +2250,6 @@
             saveData();
         }
 
-        function clearUI() {
-            document.getElementById('field-student').value = '';
-            document.getElementById('field-datetime').value = '';
-            document.getElementById('field-start').value = '';
-            document.getElementById('field-end').value = '';
-            
-            linkDiv.setAttribute('data-raw-url', '');
-            linkDiv.innerHTML = `<span style="color: #999; font-style: italic;">Paste or type meeting link here...</span>`;
-
-            document.getElementById('chat-goals').innerHTML = '';
-            document.getElementById('chat-concerned').innerHTML = '';
-            document.getElementById('chat-interaction').innerHTML = '';
-            document.getElementById('chat-works').innerHTML = '';
-            document.getElementById('chat-observations').innerHTML = '';
-
-            renderPlans([]);
-            renderSessionMonths([]);
-            renderTopics([]);
-            renderUsefulLinks([]);
-        }
-
         docRef.onSnapshot((doc) => {
             if (doc.exists) {
                 const data = doc.data();
@@ -1849,8 +2298,10 @@
                 
                 document.getElementById('sync-status').innerText = "All changes saved";
             } else {
-                clearUI();
-                document.getElementById('sync-status').innerText = "New student log created (Ready)";
+                renderPlans([]);
+                renderSessionMonths([]);
+                renderTopics([]);
+                renderUsefulLinks([]);
             }
         }, (error) => {
             console.error("Firebase Snapshot Error:", error);
@@ -1858,9 +2309,6 @@
         });
 
         window.addEventListener('DOMContentLoaded', () => {
-            document.getElementById('field-start')?.addEventListener('change', refreshPlanTabLabels);
-            document.getElementById('field-end')?.addEventListener('change', refreshPlanTabLabels);
-
             document.querySelectorAll('input, [contenteditable="true"]:not(#field-link)').forEach(el => {
                 el.addEventListener('input', saveData);
                 el.addEventListener('blur', saveData);
