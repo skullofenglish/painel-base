@@ -210,8 +210,6 @@ header h1 {
   box-shadow: 0 4px 15px rgba(0,0,0,0.1);
   gap: 6px;
   align-items: center;
-  flex-wrap: wrap;
-  max-width: 480px;
 }
 .format-toolbar.open {
   display: flex;
@@ -803,7 +801,7 @@ td[contenteditable="true"]:focus {
   .accordion-content { padding: 0 14px; }
   .accordion.active .accordion-content { padding: 16px 14px 18px 14px; }
   .toolbar-wrapper { bottom: 15px; right: 15px; left: 15px; justify-content: flex-end; }
-  .format-toolbar { max-width: 100%; justify-content: center; }
+  .format-toolbar { max-width: 100%; overflow-x: auto; }
   .side-card { padding: 16px; }
   .side-card-header { font-size: 1.5rem; }
   .preview-grid-4 { grid-template-columns: 1fr; }
@@ -1848,6 +1846,19 @@ function updateMonthTabHeader(mIndex) {
   const endDate = content.querySelector('.month-end-date')?.value || '';
   btn.innerText = buildTabDisplayTitle(baseTitle, startDate, endDate, `Month ${mIndex + 1}`);
 }
+function renameSessionMonth(mIndex) {
+  const contents = document.querySelectorAll('#sessionTabsContainer .tab-content');
+  const content = contents[mIndex];
+  if (!content) return;
+  const currentBase = stripDateSuffixFromTitle(content.getAttribute('data-base-title') || `Month ${mIndex + 1}`);
+  const nextName = prompt("Rename month tab (e.g., Month 1):", currentBase);
+  if (nextName === null) return;
+  const cleaned = stripDateSuffixFromTitle(nextName.trim());
+  if (!cleaned) return;
+  content.setAttribute('data-base-title', cleaned);
+  updateMonthTabHeader(mIndex);
+  saveData();
+}
 function createSessionCardElement(c = {}, isOpenDefault = false, index = 0) {
   const cardDiv = document.createElement('div');
   const isOpen = c.isOpen !== undefined ? c.isOpen : (index === 0 || isOpenDefault);
@@ -1948,6 +1959,14 @@ function renderSessionMonths(months = []) {
     btn.innerText = displayTitle;
     btn.onclick = () => switchSessionMonthTab(mIndex);
     item.appendChild(btn);
+
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'rename-tab-btn';
+    renameBtn.innerHTML = '✎';
+    renameBtn.title = 'Rename Month';
+    renameBtn.onclick = (e) => { e.stopPropagation(); renameSessionMonth(mIndex); };
+    item.appendChild(renameBtn);
 
     const delBtn = document.createElement('button');
     delBtn.className = 'delete-tab-btn';
