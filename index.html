@@ -790,6 +790,148 @@ td[contenteditable="true"]:focus {
   text-align: center;
   padding: 8px 0;
 }
+
+/* Export PDF Modal */
+.pdf-export-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(26, 26, 26, 0.55);
+  z-index: 2100;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.pdf-export-overlay.open {
+  display: flex;
+}
+.pdf-export-modal {
+  background: var(--card-bg);
+  border: 2px solid var(--brand-purple-dark);
+  border-radius: 14px;
+  max-width: 720px;
+  max-height: 88vh;
+  overflow-y: auto;
+  width: 100%;
+  padding: 24px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pdf-export-modal h2 {
+  margin: 0;
+  font-size: 1.8rem;
+  color: var(--brand-purple-dark);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.pdf-export-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pdf-quick-btn {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--brand-purple-dark);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-family: 'Century Gothic', sans-serif;
+  font-size: 0.8rem;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.pdf-quick-btn:hover {
+  background: var(--brand-purple-dark);
+  color: #FFFFFF;
+}
+.pdf-export-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pdf-section-group {
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-section-main-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: bold;
+  font-size: 0.92rem;
+  color: var(--brand-purple-dark);
+  cursor: pointer;
+}
+.pdf-section-main-label input[type="checkbox"],
+.pdf-sub-list input[type="checkbox"] {
+  accent-color: var(--brand-red);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+.pdf-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 24px;
+  border-left: 2px solid var(--border-color);
+  margin-left: 6px;
+}
+.pdf-sub-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--brand-dark);
+  cursor: pointer;
+}
+.pdf-month-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.pdf-sessions-nested {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 22px;
+}
+.pdf-session-leaf {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8rem;
+  color: #444;
+  cursor: pointer;
+}
+.toolbar-export-btn {
+  background: var(--brand-red);
+  color: #FFFFFF;
+  border: none;
+  border-radius: 20px;
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  font-family: 'Century Gothic', sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  transition: opacity 0.2s, transform 0.2s;
+  opacity: 0.9;
+}
+.toolbar-export-btn:hover {
+  opacity: 1;
+  transform: scale(1.03);
+}
+
 @media (max-width: 900px) {
   body { padding: 16px 10px; }
   .main-container { grid-template-columns: 1fr; gap: 20px; }
@@ -988,6 +1130,32 @@ td[contenteditable="true"]:focus {
   </div>
 </div>
 
+<!-- Modal de Exportação em PDF (Paisagem Otimizado) -->
+<div class="pdf-export-overlay" id="pdfExportOverlay" aria-hidden="true">
+  <div class="pdf-export-modal">
+    <h2>
+      <span>Export to PDF (Landscape)</span>
+      <button type="button" class="delete-topic-btn" onclick="closePdfExportModal()">×</button>
+    </h2>
+    <p style="margin: 0; font-size: 0.84rem; color: var(--brand-dark);">
+      Select which sections, cycles, months, or individual sessions you want to include in the landscape PDF.
+    </p>
+    <div class="pdf-export-quick-actions">
+      <button type="button" class="pdf-quick-btn" onclick="setAllPdfCheckboxes(true)">Select All</button>
+      <button type="button" class="pdf-quick-btn" onclick="setAllPdfCheckboxes(false)">Clear All</button>
+      <button type="button" class="pdf-quick-btn" onclick="selectOnlyPdfPreset('plan')">4 Week Plan Only</button>
+      <button type="button" class="pdf-quick-btn" onclick="selectOnlyPdfPreset('sessions')">Session Log Only</button>
+      <button type="button" class="pdf-quick-btn" onclick="selectOnlyPdfPreset('placement')">Placement Chat Only</button>
+    </div>
+    <div class="pdf-export-sections" id="pdfExportChecklistContainer"></div>
+    <div class="importer-feedback" id="pdfExportFeedback"></div>
+    <div class="importer-actions">
+      <button type="button" class="btn btn-secondary" onclick="closePdfExportModal()">Cancel</button>
+      <button type="button" class="btn" onclick="generateLandscapePdf()">Download / Print PDF</button>
+    </div>
+  </div>
+</div>
+
 <div class="toolbar-wrapper">
   <div class="format-toolbar" id="formatToolbar">
     <button class="format-btn" onclick="formatText('bold')" title="Negrito">B</button>
@@ -1003,6 +1171,7 @@ td[contenteditable="true"]:focus {
     <button class="format-btn" onclick="toggleList()" title="Bullet Point">• List</button>
     <button class="format-btn" onclick="toggleIndent()" title="Recuo">→</button>
   </div>
+  <button class="toolbar-export-btn" onclick="openPdfExportModal()">📄 Export PDF</button>
   <button class="toolbar-toggle-btn" onclick="toggleFormatToolbar()">✍️ Format</button>
 </div>
 
@@ -1559,6 +1728,682 @@ function applyPlacementDocumentImport() {
   setTimeout(() => closeHiddenImporter(), 600);
 }
 
+
+// ============================================================
+// EXPORTAÇÃO LIMPA PARA PDF EM PAISAGEM (SELEÇÃO GRANULAR)
+// ============================================================
+function openPdfExportModal() {
+  buildPdfExportChecklist();
+  const feedback = document.getElementById("pdfExportFeedback");
+  if (feedback) feedback.innerText = "";
+  const overlay = document.getElementById("pdfExportOverlay");
+  overlay.classList.add("open");
+  overlay.setAttribute("aria-hidden", "false");
+}
+
+function closePdfExportModal() {
+  const overlay = document.getElementById("pdfExportOverlay");
+  overlay.classList.remove("open");
+  overlay.setAttribute("aria-hidden", "true");
+}
+
+function buildPdfExportChecklist() {
+  const container = document.getElementById("pdfExportChecklistContainer");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const plans = getPlansData();
+  const months = getSessionMonthsData();
+  const topics = getTopicsData();
+  const links = getUsefulLinksData();
+
+  // 1. Student Header Info
+  const headerGroup = document.createElement("div");
+  headerGroup.className = "pdf-section-group";
+  headerGroup.innerHTML = `
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-header" checked>
+      <span>Student Information Header</span>
+    </label>
+  `;
+  container.appendChild(headerGroup);
+
+  // 2. 4 Week Plan (with individual cycles)
+  const planGroup = document.createElement("div");
+  planGroup.className = "pdf-section-group";
+  let cyclesHtml = "";
+  if (plans.length === 0) {
+    cyclesHtml = `<div style="font-size:0.8rem; color:#777; font-style:italic;">No cycles created yet.</div>`;
+  } else {
+    cyclesHtml = `<div class="pdf-sub-list">` + plans.map((p, idx) => `
+      <label class="pdf-sub-item">
+        <input type="checkbox" class="pdf-chk-cycle" data-cycle-index="${idx}" checked>
+        <span>${escapeHtml(p.title)}</span>
+      </label>
+    `).join("") + `</div>`;
+  }
+  planGroup.innerHTML = `
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-plan-all" ${plans.length > 0 ? "checked" : ""} onchange="toggleGroupChildren(this, '.pdf-chk-cycle')">
+      <span>4 Week Plan (${plans.length} ${plans.length === 1 ? "cycle" : "cycles"})</span>
+    </label>
+    ${cyclesHtml}
+  `;
+  container.appendChild(planGroup);
+
+  // 3. Session Log (with months and individual sessions)
+  const sessionGroup = document.createElement("div");
+  sessionGroup.className = "pdf-section-group";
+  let monthsHtml = "";
+  if (months.length === 0) {
+    monthsHtml = `<div style="font-size:0.8rem; color:#777; font-style:italic;">No month logs created yet.</div>`;
+  } else {
+    monthsHtml = `<div class="pdf-sub-list">` + months.map((m, mIdx) => {
+      const cards = m.cards || [];
+      const sessionsListHtml = cards.map((c, cIdx) => {
+        const label = (c.date || c.topic)
+          ? `${c.date ? formatDate(c.date) : ""}${c.date && c.topic ? " — " : ""}${c.topic || ""}`.trim()
+          : `Session ${cIdx + 1}`;
+        return `
+          <label class="pdf-session-leaf">
+            <input type="checkbox" class="pdf-chk-session" data-month-index="${mIdx}" data-session-index="${cIdx}" checked>
+            <span>${escapeHtml(label)}</span>
+          </label>
+        `;
+      }).join("");
+      return `
+        <div class="pdf-month-block">
+          <label class="pdf-sub-item" style="font-weight:bold; color:var(--brand-purple-dark);">
+            <input type="checkbox" class="pdf-chk-month" data-month-index="${mIdx}" checked onchange="toggleMonthSessions(this, ${mIdx})">
+            <span>${escapeHtml(m.title)} (${cards.length} ${cards.length === 1 ? "session" : "sessions"})</span>
+          </label>
+          <div class="pdf-sessions-nested">${sessionsListHtml}</div>
+        </div>
+      `;
+    }).join("") + `</div>`;
+  }
+  sessionGroup.innerHTML = `
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-sessions-all" ${months.length > 0 ? "checked" : ""} onchange="toggleAllSessionLogs(this)">
+      <span>Session Log (${months.length} ${months.length === 1 ? "month" : "months"})</span>
+    </label>
+    ${monthsHtml}
+  `;
+  container.appendChild(sessionGroup);
+
+  // 4. Placement Chat
+  const placementGroup = document.createElement("div");
+  placementGroup.className = "pdf-section-group";
+  placementGroup.innerHTML = `
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-placement" checked>
+      <span>Placement Chat</span>
+    </label>
+  `;
+  container.appendChild(placementGroup);
+
+  // 5. Suggested Topics & Useful Links
+  const sideGroup = document.createElement("div");
+  sideGroup.className = "pdf-section-group";
+  sideGroup.innerHTML = `
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-topics" ${topics.length > 0 ? "checked" : ""}>
+      <span>Suggested Topics (${topics.length})</span>
+    </label>
+    <label class="pdf-section-main-label">
+      <input type="checkbox" id="pdf-chk-links" ${links.length > 0 ? "checked" : ""}>
+      <span>Useful Links (${links.length})</span>
+    </label>
+  `;
+  container.appendChild(sideGroup);
+
+  // Sync parent checkboxes when children change
+  container.querySelectorAll(".pdf-chk-cycle").forEach(cb => {
+    cb.addEventListener("change", () => {
+      const all = Array.from(container.querySelectorAll(".pdf-chk-cycle"));
+      const parent = document.getElementById("pdf-chk-plan-all");
+      if (parent) parent.checked = all.some(x => x.checked);
+    });
+  });
+
+  container.querySelectorAll(".pdf-chk-session").forEach(cb => {
+    cb.addEventListener("change", () => {
+      const mIdx = cb.getAttribute("data-month-index");
+      const monthSessions = Array.from(container.querySelectorAll(`.pdf-chk-session[data-month-index="${mIdx}"]`));
+      const monthCb = container.querySelector(`.pdf-chk-month[data-month-index="${mIdx}"]`);
+      if (monthCb) monthCb.checked = monthSessions.some(x => x.checked);
+      const allSessions = Array.from(container.querySelectorAll(".pdf-chk-session"));
+      const allParent = document.getElementById("pdf-chk-sessions-all");
+      if (allParent) allParent.checked = allSessions.some(x => x.checked);
+    });
+  });
+}
+
+function toggleGroupChildren(masterCb, selector) {
+  document.querySelectorAll(selector).forEach(cb => { cb.checked = masterCb.checked; });
+}
+
+function toggleMonthSessions(monthCb, mIdx) {
+  document.querySelectorAll(`.pdf-chk-session[data-month-index="${mIdx}"]`).forEach(cb => {
+    cb.checked = monthCb.checked;
+  });
+  const allSessions = Array.from(document.querySelectorAll(".pdf-chk-session"));
+  const allParent = document.getElementById("pdf-chk-sessions-all");
+  if (allParent) allParent.checked = allSessions.some(x => x.checked);
+}
+
+function toggleAllSessionLogs(masterCb) {
+  document.querySelectorAll(".pdf-chk-month, .pdf-chk-session").forEach(cb => {
+    cb.checked = masterCb.checked;
+  });
+}
+
+function setAllPdfCheckboxes(checked) {
+  document.querySelectorAll("#pdfExportChecklistContainer input[type='checkbox']").forEach(cb => {
+    cb.checked = checked;
+  });
+}
+
+function selectOnlyPdfPreset(preset) {
+  setAllPdfCheckboxes(false);
+  const headerCb = document.getElementById("pdf-chk-header");
+  if (headerCb) headerCb.checked = true;
+
+  if (preset === "plan") {
+    const pAll = document.getElementById("pdf-chk-plan-all");
+    if (pAll) { pAll.checked = true; toggleGroupChildren(pAll, ".pdf-chk-cycle"); }
+  } else if (preset === "sessions") {
+    const sAll = document.getElementById("pdf-chk-sessions-all");
+    if (sAll) { sAll.checked = true; toggleAllSessionLogs(sAll); }
+  } else if (preset === "placement") {
+    const pl = document.getElementById("pdf-chk-placement");
+    if (pl) pl.checked = true;
+  }
+}
+
+function sanitizeExportHtml(rawHtml) {
+  const temp = document.createElement("div");
+  temp.innerHTML = rawHtml || "";
+  temp.querySelectorAll("script, style, button, input, textarea").forEach(el => el.remove());
+  return temp.innerHTML.trim();
+}
+
+function generateLandscapePdf() {
+  const feedback = document.getElementById("pdfExportFeedback");
+  const includeHeader = Boolean(document.getElementById("pdf-chk-header")?.checked);
+  const includePlacement = Boolean(document.getElementById("pdf-chk-placement")?.checked);
+  const includeTopics = Boolean(document.getElementById("pdf-chk-topics")?.checked);
+  const includeLinks = Boolean(document.getElementById("pdf-chk-links")?.checked);
+
+  const selectedCycleIndices = Array.from(document.querySelectorAll(".pdf-chk-cycle:checked"))
+    .map(cb => parseInt(cb.getAttribute("data-cycle-index"), 10));
+
+  const selectedSessionPairs = Array.from(document.querySelectorAll(".pdf-chk-session:checked"))
+    .map(cb => ({
+      mIdx: parseInt(cb.getAttribute("data-month-index"), 10),
+      cIdx: parseInt(cb.getAttribute("data-session-index"), 10)
+    }));
+
+  if (!includeHeader && selectedCycleIndices.length === 0 && selectedSessionPairs.length === 0 && !includePlacement && !includeTopics && !includeLinks) {
+    if (feedback) feedback.innerText = "Select at least one item to export.";
+    return;
+  }
+
+  const studentName = (document.getElementById("field-student")?.value || "").trim();
+  const lessonDatetime = (document.getElementById("field-datetime")?.value || "").trim();
+  const startDate = formatDate(document.getElementById("field-start")?.value || "");
+  const endDate = formatDate(document.getElementById("field-end")?.value || "");
+  const rawCallLink = (linkDiv?.getAttribute("data-raw-url") || "").trim();
+
+  const plans = getPlansData();
+  const months = getSessionMonthsData();
+  const topics = getTopicsData();
+  const links = getUsefulLinksData();
+
+  let bodySectionsHtml = "";
+
+  // 1. Header Section
+  if (includeHeader) {
+    const infoRows = [];
+    if (studentName) infoRows.push(`<div class="meta-cell"><span class="meta-label">Student:</span> <span>${escapeHtml(studentName)}</span></div>`);
+    if (lessonDatetime) infoRows.push(`<div class="meta-cell"><span class="meta-label">Day &amp; Time:</span> <span>${escapeHtml(lessonDatetime)}</span></div>`);
+    if (startDate) infoRows.push(`<div class="meta-cell"><span class="meta-label">Start Date:</span> <span>${escapeHtml(startDate)}</span></div>`);
+    if (endDate) infoRows.push(`<div class="meta-cell"><span class="meta-label">End Date:</span> <span>${escapeHtml(endDate)}</span></div>`);
+    if (rawCallLink) {
+      const href = formatHref(rawCallLink);
+      infoRows.push(`<div class="meta-cell full"><span class="meta-label">Call Link:</span> <a href="${escapeHtml(href)}">${escapeHtml(rawCallLink)}</a></div>`);
+    }
+    if (infoRows.length > 0) {
+      bodySectionsHtml += `
+        <section class="pdf-block pdf-header-box">
+          ${infoRows.join("")}
+        </section>
+      `;
+    }
+  }
+
+  // 2. 4 Week Plan Section
+  if (selectedCycleIndices.length > 0) {
+    const cycleCardsHtml = selectedCycleIndices.map(idx => {
+      const p = plans[idx];
+      if (!p) return "";
+      return `
+        <div class="pdf-sub-card">
+          <div class="pdf-sub-title">${escapeHtml(p.title)}</div>
+          <table class="pdf-table plan-table">
+            <thead>
+              <tr>
+                <th style="width:25%;">What you can do now</th>
+                <th style="width:25%;">What we will work on</th>
+                <th style="width:25%;">What you will do after 4 weeks</th>
+                <th style="width:25%;">After 4 weeks, we can start working on:</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>${sanitizeExportHtml(p.now) || "&nbsp;"}</td>
+                <td>${sanitizeExportHtml(p.work) || "&nbsp;"}</td>
+                <td>${sanitizeExportHtml(p.after) || "&nbsp;"}</td>
+                <td>${sanitizeExportHtml(p.next) || "&nbsp;"}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `;
+    }).join("");
+
+    if (cycleCardsHtml.trim()) {
+      bodySectionsHtml += `
+        <section class="pdf-block">
+          <div class="pdf-section-banner">4 Week Plan</div>
+          ${cycleCardsHtml}
+        </section>
+      `;
+    }
+  }
+
+  // 3. Session Log Section
+  if (selectedSessionPairs.length > 0) {
+    const byMonth = new Map();
+    selectedSessionPairs.forEach(({ mIdx, cIdx }) => {
+      if (!byMonth.has(mIdx)) byMonth.set(mIdx, []);
+      byMonth.get(mIdx).push(cIdx);
+    });
+
+    let monthsOutputHtml = "";
+    Array.from(byMonth.keys()).sort((a, b) => a - b).forEach(mIdx => {
+      const m = months[mIdx];
+      if (!m) return;
+      const cardIndices = byMonth.get(mIdx).sort((a, b) => a - b);
+      const sessionsHtml = cardIndices.map(cIdx => {
+        const c = (m.cards || [])[cIdx];
+        if (!c) return "";
+        const titleText = (c.date || c.topic)
+          ? `${c.date ? formatDate(c.date) : ""}${c.date && c.topic ? " — " : ""}${c.topic || ""}`.trim()
+          : `Session ${cIdx + 1}`;
+
+        const objectivesHtml = sanitizeExportHtml(c.objectives);
+        const coveredHtml = sanitizeExportHtml(c.covered);
+        const grammarHtml = sanitizeExportHtml(c.grammar);
+        const vocabHtml = sanitizeExportHtml(c.vocab);
+        const pronHtml = sanitizeExportHtml(c.pronunciation);
+        const obsHtml = sanitizeExportHtml(c.observations);
+        const nextHtml = sanitizeExportHtml(c.nextSession);
+        const studentNotesHtml = sanitizeExportHtml(c.studentNotes);
+
+        return `
+          <div class="pdf-session-card">
+            <div class="pdf-session-header">${escapeHtml(titleText)}</div>
+            <div class="pdf-session-body">
+              ${objectivesHtml ? `<div class="pdf-field"><span class="pdf-field-label">Session Objectives:</span><div class="pdf-field-val">${objectivesHtml}</div></div>` : ""}
+              ${coveredHtml ? `<div class="pdf-field"><span class="pdf-field-label">Covered in session:</span><div class="pdf-field-val">${coveredHtml}</div></div>` : ""}
+              ${(grammarHtml || vocabHtml || pronHtml) ? `
+                <div class="pdf-field">
+                  <span class="pdf-field-label">Teacher Notes:</span>
+                  <table class="pdf-table notes-table">
+                    <thead>
+                      <tr>
+                        <th style="width:33.33%;">Grammar and Structure</th>
+                        <th style="width:33.33%;">Vocabulary</th>
+                        <th style="width:33.33%;">Pronunciation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>${grammarHtml || "&nbsp;"}</td>
+                        <td>${vocabHtml || "&nbsp;"}</td>
+                        <td>${pronHtml || "&nbsp;"}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              ` : ""}
+              ${obsHtml ? `<div class="pdf-field"><span class="pdf-field-label">Observations:</span><div class="pdf-field-val">${obsHtml}</div></div>` : ""}
+              ${nextHtml ? `<div class="pdf-field"><span class="pdf-field-label">For next session:</span><div class="pdf-field-val">${nextHtml}</div></div>` : ""}
+              ${studentNotesHtml ? `<div class="pdf-field"><span class="pdf-field-label">Student notes:</span><div class="pdf-field-val">${studentNotesHtml}</div></div>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      if (sessionsHtml.trim()) {
+        monthsOutputHtml += `
+          <div class="pdf-month-wrapper">
+            <div class="pdf-sub-title">${escapeHtml(m.title)}</div>
+            ${sessionsHtml}
+          </div>
+        `;
+      }
+    });
+
+    if (monthsOutputHtml.trim()) {
+      bodySectionsHtml += `
+        <section class="pdf-block">
+          <div class="pdf-section-banner">Session Log</div>
+          ${monthsOutputHtml}
+        </section>
+      `;
+    }
+  }
+
+  // 4. Placement Chat Section
+  if (includePlacement) {
+    const placementFields = [
+      { label: "Your goals:", val: sanitizeExportHtml(document.getElementById("chat-goals")?.innerHTML) },
+      { label: "You are concerned with:", val: sanitizeExportHtml(document.getElementById("chat-concerned")?.innerHTML) },
+      { label: "Your general interaction with language:", val: sanitizeExportHtml(document.getElementById("chat-interaction")?.innerHTML) },
+      { label: "What works for you:", val: sanitizeExportHtml(document.getElementById("chat-works")?.innerHTML) },
+      { label: "Teacher observations:", val: sanitizeExportHtml(document.getElementById("chat-observations")?.innerHTML) }
+    ].filter(item => item.val !== "");
+
+    if (placementFields.length > 0) {
+      bodySectionsHtml += `
+        <section class="pdf-block">
+          <div class="pdf-section-banner">Placement Chat</div>
+          <div class="pdf-placement-grid">
+            ${placementFields.map(f => `
+              <div class="pdf-placement-card">
+                <div class="pdf-field-label">${escapeHtml(f.label)}</div>
+                <div class="pdf-field-val">${f.val}</div>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+      `;
+    }
+  }
+
+  // 5. Suggested Topics & Useful Links
+  if (includeTopics && topics.length > 0) {
+    const activeTopics = topics.filter(t => !t.completed);
+    const doneTopics = topics.filter(t => t.completed);
+    bodySectionsHtml += `
+      <section class="pdf-block">
+        <div class="pdf-section-banner">Suggested Topics</div>
+        <div class="pdf-two-col">
+          <div class="pdf-sub-card">
+            <div class="pdf-field-label">Active Topics (${activeTopics.length})</div>
+            ${activeTopics.length > 0
+              ? `<ul class="pdf-clean-list">${activeTopics.map(t => `<li>${formatTopicTextHtml(t.text)}</li>`).join("")}</ul>`
+              : `<div class="pdf-muted">None</div>`}
+          </div>
+          <div class="pdf-sub-card">
+            <div class="pdf-field-label">Completed Topics (${doneTopics.length})</div>
+            ${doneTopics.length > 0
+              ? `<ul class="pdf-clean-list done">${doneTopics.map(t => `<li>${formatTopicTextHtml(t.text)}</li>`).join("")}</ul>`
+              : `<div class="pdf-muted">None</div>`}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  if (includeLinks && links.length > 0) {
+    bodySectionsHtml += `
+      <section class="pdf-block">
+        <div class="pdf-section-banner">Useful Links</div>
+        <div class="pdf-sub-card">
+          <ul class="pdf-clean-list">
+            ${links.map(l => `<li><strong>${escapeHtml(l.name || l.url)}</strong>: <a href="${escapeHtml(formatHref(l.url))}">${escapeHtml(l.url)}</a></li>`).join("")}
+          </ul>
+        </div>
+      </section>
+    `;
+  }
+
+  const docTitle = studentName ? `Student Progress Tracker - ${studentName}` : "Student Progress Tracker";
+
+  const printDocHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(docTitle)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oleo+Script:wght@400;700&display=swap" rel="stylesheet">
+<style>
+@page {
+  size: A4 landscape;
+  margin: 12mm 14mm;
+}
+* {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #FFFFFF;
+  color: #1A1A1A;
+  font-family: 'Century Gothic', Arial, sans-serif;
+  font-size: 9.5pt;
+  line-height: 1.42;
+}
+.pdf-doc-title {
+  font-family: 'Harlow Solid', 'Oleo Script', cursive;
+  font-size: 22pt;
+  color: #502064;
+  text-align: center;
+  margin: 0 0 12px 0;
+  padding-bottom: 6px;
+  border-bottom: 2px solid #E2D2D2;
+}
+.pdf-block {
+  margin-bottom: 16px;
+}
+.pdf-header-box {
+  background: #FFFDFD;
+  border: 1.5px solid #E2D2D2;
+  border-left: 5px solid #6B0F1A;
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 18px;
+  break-inside: avoid;
+}
+.meta-cell.full {
+  grid-column: span 2;
+}
+.meta-label {
+  font-weight: bold;
+  color: #502064;
+}
+a {
+  color: #6B3A7E;
+  text-decoration: none;
+  word-break: break-all;
+}
+.pdf-section-banner {
+  background: #502064;
+  color: #FFFFFF;
+  font-family: 'Harlow Solid', 'Oleo Script', cursive;
+  font-size: 15pt;
+  padding: 6px 14px;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.pdf-sub-title {
+  font-weight: bold;
+  font-size: 10.5pt;
+  color: #502064;
+  background: #F9F2F2;
+  border: 1px solid #E2D2D2;
+  border-left: 4px solid #502064;
+  padding: 5px 10px;
+  border-radius: 5px;
+  margin-bottom: 8px;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.pdf-sub-card {
+  margin-bottom: 12px;
+  break-inside: avoid;
+}
+.pdf-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.pdf-table th, .pdf-table td {
+  border: 1px solid #D8C4C4;
+  padding: 7px 9px;
+  vertical-align: top;
+  text-align: left;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+.pdf-table th {
+  background: #6B0F1A;
+  color: #FFFFFF;
+  font-size: 9pt;
+  font-weight: bold;
+}
+.pdf-table td {
+  background: #FFFDFD;
+  font-size: 9pt;
+}
+.pdf-table ul, .pdf-field-val ul {
+  margin: 0;
+  padding-left: 16px;
+}
+.pdf-table p, .pdf-field-val p {
+  margin: 0 0 4px 0;
+}
+.pdf-table p:last-child, .pdf-field-val p:last-child {
+  margin-bottom: 0;
+}
+.pdf-month-wrapper {
+  margin-bottom: 12px;
+}
+.pdf-session-card {
+  border: 1px solid #D8C4C4;
+  border-left: 4px solid #502064;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  background: #FFFDFD;
+  break-inside: avoid;
+}
+.pdf-session-header {
+  background: #F9F2F2;
+  color: #502064;
+  font-weight: bold;
+  font-size: 10pt;
+  padding: 6px 12px;
+  border-bottom: 1px solid #E2D2D2;
+}
+.pdf-session-body {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pdf-field-label {
+  display: block;
+  font-weight: bold;
+  font-size: 8.8pt;
+  color: #502064;
+  margin-bottom: 2px;
+}
+.pdf-field-val {
+  font-size: 9pt;
+  color: #1A1A1A;
+}
+.pdf-placement-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.pdf-placement-card {
+  border: 1px solid #E2D2D2;
+  background: #F9F2F2;
+  border-radius: 6px;
+  padding: 8px 10px;
+  break-inside: avoid;
+}
+.pdf-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.pdf-clean-list {
+  margin: 4px 0 0 0;
+  padding-left: 18px;
+}
+.pdf-clean-list li {
+  margin-bottom: 3px;
+}
+.pdf-clean-list.done li {
+  text-decoration: line-through;
+  color: #666;
+}
+.pdf-muted {
+  color: #777;
+  font-style: italic;
+  font-size: 8.5pt;
+}
+</style>
+</head>
+<body>
+  <h1 class="pdf-doc-title">Student Progress Tracker</h1>
+  ${bodySectionsHtml}
+</body>
+</html>`;
+
+  // Use a hidden iframe to render and trigger clean native landscape print/save-as-PDF without pop-up blockers or watermarks
+  const existingFrame = document.getElementById("pdfPrintHiddenFrame");
+  if (existingFrame) existingFrame.remove();
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "pdfPrintHiddenFrame";
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const frameDoc = iframe.contentWindow.document;
+  frameDoc.open();
+  frameDoc.write(printDocHtml);
+  frameDoc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (err) {
+      console.error("Print error:", err);
+      if (feedback) feedback.innerText = "Unable to open print/PDF dialog.";
+    }
+  }, 350);
+}
+
+
 // ============================================================
 // RESTANTE DO PAINEL (ABAS, SESSÕES, TÓPICOS, LINKS E FIRESTORE)
 // ============================================================
@@ -1694,11 +2539,16 @@ function renderPlans(plans = []) {
   const containerWrapper = document.getElementById('planTabsContainer');
   headerWrapper.innerHTML = '';
   containerWrapper.innerHTML = '';
-  if (!plans || plans.length === 0) {
-    plans = [{ title: 'Cycle 1 (Weeks 1-4)', baseTitle: 'Cycle 1 (Weeks 1-4)', startDate: '', endDate: '', now: '', work: '', after: '', next: '' }];
+  if (!Array.isArray(plans)) {
+    plans = [];
   }
-  if (activePlanIndex >= plans.length) activePlanIndex = plans.length - 1;
-  if (activePlanIndex < 0) activePlanIndex = 0;
+  if (plans.length === 0) {
+    activePlanIndex = 0;
+    saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, 0);
+  } else {
+    if (activePlanIndex >= plans.length) activePlanIndex = plans.length - 1;
+    if (activePlanIndex < 0) activePlanIndex = 0;
+  }
 
   plans.forEach((p, index) => {
     const baseTitle = stripDateSuffixFromTitle(p.baseTitle || p.title) || `Cycle ${index + 1}`;
@@ -1775,6 +2625,10 @@ function renderPlans(plans = []) {
   addBtn.innerText = '+ New 4-Week Cycle';
   addBtn.onclick = addNewPlanCycle;
   headerWrapper.appendChild(addBtn);
+
+  if (plans.length === 0) {
+    containerWrapper.innerHTML = `<div class="empty-msg">No cycles yet. Click "+ New 4-Week Cycle" to start from Cycle 1.</div>`;
+  }
 }
 function switchPlanTab(index) {
   activePlanIndex = index;
@@ -1796,9 +2650,13 @@ function addNewPlanCycle() {
 }
 function deletePlanCycle(index) {
   const plans = getPlansData();
-  if (plans.length <= 1) { alert("You must keep at least one cycle."); return; }
+  if (index < 0 || index >= plans.length) return;
   plans.splice(index, 1);
-  if (activePlanIndex >= plans.length) activePlanIndex = plans.length - 1;
+  if (plans.length === 0) {
+    activePlanIndex = 0;
+  } else if (activePlanIndex >= plans.length) {
+    activePlanIndex = plans.length - 1;
+  }
   saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
   renderPlans(plans);
   saveData();
@@ -1946,11 +2804,16 @@ function renderSessionMonths(months = []) {
   const containerWrapper = document.getElementById('sessionTabsContainer');
   headerWrapper.innerHTML = '';
   containerWrapper.innerHTML = '';
-  if (!months || months.length === 0) {
-    months = [{ title: 'Month 1', baseTitle: 'Month 1', startDate: '', endDate: '', cards: [] }];
+  if (!Array.isArray(months)) {
+    months = [];
   }
-  if (activeSessionMonthIndex >= months.length) activeSessionMonthIndex = months.length - 1;
-  if (activeSessionMonthIndex < 0) activeSessionMonthIndex = 0;
+  if (months.length === 0) {
+    activeSessionMonthIndex = 0;
+    saveTabIndex(STORAGE_ACTIVE_MONTH_KEY, 0);
+  } else {
+    if (activeSessionMonthIndex >= months.length) activeSessionMonthIndex = months.length - 1;
+    if (activeSessionMonthIndex < 0) activeSessionMonthIndex = 0;
+  }
 
   months.forEach((m, mIndex) => {
     const baseTitle = stripDateSuffixFromTitle(m.baseTitle || m.title) || `Month ${mIndex + 1}`;
@@ -2021,6 +2884,10 @@ function renderSessionMonths(months = []) {
   addMonthBtn.innerText = '+ New Month Log';
   addMonthBtn.onclick = addNewSessionMonth;
   headerWrapper.appendChild(addMonthBtn);
+
+  if (months.length === 0) {
+    containerWrapper.innerHTML = `<div class="empty-msg">No month logs yet. Click "+ New Month Log" to start from Month 1.</div>`;
+  }
 }
 function switchSessionMonthTab(index) {
   activeSessionMonthIndex = index;
@@ -2039,9 +2906,13 @@ function addNewSessionMonth() {
 }
 function deleteSessionMonth(index) {
   const months = getSessionMonthsData();
-  if (months.length <= 1) { alert("You must keep at least one month log."); return; }
+  if (index < 0 || index >= months.length) return;
   months.splice(index, 1);
-  if (activeSessionMonthIndex >= months.length) activeSessionMonthIndex = months.length - 1;
+  if (months.length === 0) {
+    activeSessionMonthIndex = 0;
+  } else if (activeSessionMonthIndex >= months.length) {
+    activeSessionMonthIndex = months.length - 1;
+  }
   saveTabIndex(STORAGE_ACTIVE_MONTH_KEY, activeSessionMonthIndex);
   renderSessionMonths(months);
   saveData();
@@ -2229,8 +3100,12 @@ docRef.onSnapshot((doc) => {
     if (activeEl !== document.getElementById('chat-interaction')) document.getElementById('chat-interaction').innerHTML = data.chatInteraction || '';
     if (activeEl !== document.getElementById('chat-works')) document.getElementById('chat-works').innerHTML = data.chatWorks || '';
     if (activeEl !== document.getElementById('chat-observations')) document.getElementById('chat-observations').innerHTML = data.chatObservations || '';
-    if (!activeEl || !activeEl.closest('#planTabsContainer')) renderPlans(data.plans || []);
-    if (!activeEl || !activeEl.closest('#sessionTabsContainer')) renderSessionMonths(data.sessionMonths || []);
+    if (!activeEl || !activeEl.closest('#planTabsContainer')) {
+      renderPlans(Array.isArray(data.plans) ? data.plans : []);
+    }
+    if (!activeEl || !activeEl.closest('#sessionTabsContainer')) {
+      renderSessionMonths(Array.isArray(data.sessionMonths) ? data.sessionMonths : []);
+    }
     if (!activeEl || !activeEl.closest('.post-it')) renderTopics(data.topics || []);
     if (!activeEl || !activeEl.closest('#usefulLinksCard')) renderUsefulLinks(data.usefulLinks || []);
     document.getElementById('sync-status').innerText = "All changes saved";
@@ -2266,6 +3141,4 @@ window.addEventListener('DOMContentLoaded', () => {
 </script>
 </body>
 </html>
-```[cite: 88, 89]
-
-Suba esse código como `index.html` no repositório `painel-base` no GitHub e abra a URL com `?aluno=...` (ou `?aluna=...`) para ver o que está gravado no Firestore do **`studendtrackerpanel`**[cite: 88, 89]. Se aparecer `"Error saving changes"` ou os dados não carregarem, confira as regras do Firestore no console desse projeto (`studendtrackerpanel`) e me avise o que aparecer na tela ou no console do navegador (`F12`).
+```[cite: 1]
