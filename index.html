@@ -106,7 +106,7 @@
             background: var(--card-bg);
             border: 2px solid var(--brand-purple-dark);
             border-radius: 14px;
-            max-width: 640px;
+            max-width: 660px;
             width: 100%;
             padding: 24px;
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
@@ -126,7 +126,7 @@
 
         .hidden-importer-modal textarea {
             width: 100%;
-            min-height: 120px;
+            min-height: 110px;
             border: 1px solid var(--border-color);
             border-radius: 8px;
             padding: 10px;
@@ -135,6 +135,33 @@
             background: var(--input-bg);
             color: var(--brand-dark);
             box-sizing: border-box;
+        }
+
+        .importer-options-box {
+            background: var(--input-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            font-size: 0.84rem;
+        }
+
+        .importer-options-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+        }
+
+        .importer-options-row label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            color: var(--brand-purple-dark);
         }
 
         .importer-actions {
@@ -1042,13 +1069,34 @@
     <div class="hidden-importer-overlay" id="hiddenImporterOverlay" aria-hidden="true">
         <div class="hidden-importer-modal">
             <h2>
-                <span>Import Placement & 4-Week Plan</span>
+                <span>Import Document by Matching Headers</span>
                 <button type="button" class="delete-topic-btn" onclick="closeHiddenImporter()" title="Close">×</button>
             </h2>
-            <p style="margin: 0; font-size: 0.85rem; color: var(--brand-dark);">
-                Select a PDF/text file in the Placement & Study Plan format or paste the text below to populate each <b>Placement Chat</b> field from <b>Summary</b> and each <b>4 Week Plan</b> column in a new cycle tab.
+            <p style="margin: 0; font-size: 0.84rem; color: var(--brand-dark);">
+                Select a PDF or text file. Each matching column header in the document maps to the same header in the panel.
             </p>
             <input type="file" id="placementDocFileInput" accept=".pdf,.txt,.md" style="font-size: 0.85rem;">
+
+            <div class="importer-options-box">
+                <div class="importer-options-row">
+                    <span style="font-weight: bold; color: var(--brand-dark);">4 Week Plan Mode:</span>
+                    <label>
+                        <input type="radio" name="cycleImportMode" value="new" checked>
+                        Create New Cycle Tab
+                    </label>
+                    <label>
+                        <input type="radio" name="cycleImportMode" value="overwrite">
+                        Overwrite Active Cycle Tab
+                    </label>
+                </div>
+                <div class="importer-options-row">
+                    <label>
+                        <input type="checkbox" id="importUpdatePlacementCheckbox">
+                        Also update Placement Chat from matching Summary headers
+                    </label>
+                </div>
+            </div>
+
             <textarea id="placementDocTextInput" placeholder="Extracted or pasted document text will appear here..."></textarea>
             <div class="importer-feedback" id="importerFeedback"></div>
             <div class="importer-actions">
@@ -1094,8 +1142,8 @@
         const db = firebase.firestore();
 
         // Chave secreta para revelar o importador oculto apenas para a professora
-        const TEACHER_IMPORT_SECRET = "teacherup";
-        const TEACHER_IMPORT_SESSION_KEY = "juwiira_teacher_import_unlocked";
+        const TEACHER_IMPORT_SECRET = "teacherUpload2026";
+        const TEACHER_IMPORT_SESSION_KEY = "tracker_teacher_import_unlocked";
 
         // Permite isolar por aluno via ?student=... ou ?doc=..., mantendo "studentData" por padrão para não perder dados existentes
         function resolveStudentDocId() {
@@ -1113,8 +1161,8 @@
         const STUDENT_DOC_ID = resolveStudentDocId();
         const docRef = db.collection("tracker").doc(STUDENT_DOC_ID);
 
-        const STORAGE_ACTIVE_PLAN_KEY = `juwiira_active_plan_index_${STUDENT_DOC_ID}`;
-        const STORAGE_ACTIVE_MONTH_KEY = `juwiira_active_month_index_${STUDENT_DOC_ID}`;
+        const STORAGE_ACTIVE_PLAN_KEY = `tracker_active_plan_index_${STUDENT_DOC_ID}`;
+        const STORAGE_ACTIVE_MONTH_KEY = `tracker_active_month_index_${STUDENT_DOC_ID}`;
 
         if (window.pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -1230,6 +1278,19 @@
         function openHiddenImporter() {
             const overlay = document.getElementById("hiddenImporterOverlay");
             const feedback = document.getElementById("importerFeedback");
+            const hasExistingPlacement = [
+                "chat-goals",
+                "chat-concerned",
+                "chat-interaction",
+                "chat-works",
+                "chat-observations"
+            ].some((id) => (document.getElementById(id)?.innerText || "").trim() !== "");
+
+            const placementCb = document.getElementById("importUpdatePlacementCheckbox");
+            if (placementCb) {
+                placementCb.checked = !hasExistingPlacement;
+            }
+
             if (feedback) feedback.innerText = "";
             overlay.classList.add("open");
             overlay.setAttribute("aria-hidden", "false");
@@ -1263,6 +1324,15 @@
             }
         });
 
+        function normalizeHeaderKey(text) {
+            return String(text || "")
+                .toLowerCase()
+                .replace(/\s+/g, " ")
+                .replace(/[:|•\-*]+$/g, "")
+                .replace(/^[•\-*|]+\s*/g, "")
+                .trim();
+        }
+
         function escapeHtml(str) {
             return String(str)
                 .replace(/&/g, "&amp;")
@@ -1271,132 +1341,184 @@
                 .replace(/"/g, "&quot;");
         }
 
-        function normalizeSentenceItems(lines = []) {
-            const cleaned = lines
-                .map((l) => String(l || "").replace(/^\s*[•\-*]\s*/, "").replace(/\s+/g, " ").trim())
-                .filter((l) => l && !/^Skull of English$/i.test(l) && !/^Placement Chat$/i.test(l) && !/^Summary$/i.test(l) && !/^4 Week Plan$/i.test(l) && !/^Proposed schedule$/i.test(l));
+        function buildHtmlFromColumnLines(lines = []) {
+            const filtered = lines
+                .map((l) => String(l || "").replace(/\s+/g, " ").trim())
+                .filter((l) => l && l !== "|");
 
-            return cleaned;
-        }
+            if (filtered.length === 0) return "";
 
-        function formatItemsAsHtmlListOrParagraphs(items = []) {
-            const cleanItems = normalizeSentenceItems(items);
-            if (cleanItems.length === 0) return "";
-            if (cleanItems.length >= 2) {
-                return `<ul>${cleanItems.map((it) => `<li>${escapeHtml(it)}</li>`).join("")}</ul>`;
+            const bulletLines = filtered.filter((l) => /^[•\-*]\s*/.test(l));
+            if (bulletLines.length >= 2 && bulletLines.length / filtered.length >= 0.5) {
+                return `<ul>${filtered.map((l) => `<li>${escapeHtml(l.replace(/^[•\-*]\s*/, "").trim())}</li>`).join("")}</ul>`;
             }
-            return `<p>${escapeHtml(cleanItems[0])}</p>`;
+
+            return filtered.map((l) => `<p>${escapeHtml(l.replace(/^[•\-*]\s*/, "").trim())}</p>`).join("");
         }
 
-        function splitTokensIntoLogicalEntries(tokens = []) {
-            // Ordena por Y decrescente (topo para baixo) e X crescente (esquerda para direita)
+        function groupLinesIntoParagraphs(lineItems = []) {
+            // lineItems: [{ text, x, y, width, hasBullet }]
+            const sorted = [...lineItems].sort((a, b) => b.y - a.y);
+            const paragraphs = [];
+            let current = null;
+
+            sorted.forEach((item) => {
+                const text = (item.text || "").trim();
+                if (!text) return;
+
+                const isNewBullet = item.hasBullet || /^[•\-*]\s*/.test(text);
+                const cleanText = text.replace(/^[•\-*]\s*/, "").trim();
+                if (!cleanText) return;
+
+                const verticalGap = current ? Math.abs(current.lastY - item.y) : 0;
+                const isBigGap = current && verticalGap > 18;
+
+                if (!current || isNewBullet || isBigGap) {
+                    if (current && current.text.trim()) {
+                        paragraphs.push(current.text.trim());
+                    }
+                    current = {
+                        text: cleanText,
+                        lastY: item.y
+                    };
+                } else {
+                    current.text += ` ${cleanText}`;
+                    current.lastY = item.y;
+                }
+            });
+
+            if (current && current.text.trim()) {
+                paragraphs.push(current.text.trim());
+            }
+
+            return paragraphs;
+        }
+
+        function splitTokensIntoLines(tokens = []) {
             const sorted = [...tokens].sort((a, b) => {
                 const dy = b.y - a.y;
                 if (Math.abs(dy) > 4) return dy;
                 return a.x - b.x;
             });
 
-            // Agrupa tokens em linhas visuais próximas em Y
             const lines = [];
             sorted.forEach((tok) => {
                 const str = (tok.str || "").trim();
                 if (!str) return;
-                const existingLine = lines.find((ln) => Math.abs(ln.y - tok.y) <= 5);
-                if (existingLine) {
-                    existingLine.tokens.push({ ...tok, str });
+                const line = lines.find((ln) => Math.abs(ln.y - tok.y) <= 5);
+                if (line) {
+                    line.tokens.push({ ...tok, str });
                 } else {
                     lines.push({ y: tok.y, tokens: [{ ...tok, str }] });
                 }
             });
 
-            // Reconstrói cada linha respeitando espaços grandes em X como separadores de coluna
-            const entries = [];
+            const resultLines = [];
             lines.forEach((ln) => {
                 ln.tokens.sort((a, b) => a.x - b.x);
-                let currentSegment = null;
+                let seg = null;
                 ln.tokens.forEach((t) => {
-                    if (!currentSegment) {
-                        currentSegment = { x: t.x, y: ln.y, text: t.str, hasBullet: /^[•\-*]$/.test(t.str) };
+                    const isBullet = /^[•\-*]$/.test(t.str);
+                    if (!seg) {
+                        seg = {
+                            x: t.x,
+                            y: ln.y,
+                            text: t.str,
+                            hasBullet: isBullet,
+                            right: t.x + (t.width || t.str.length * 4)
+                        };
                     } else {
-                        const gap = t.x - currentSegment.lastRight;
-                        const isBulletToken = /^[•\-*]$/.test(t.str);
-                        if (gap > 16 || isBulletToken) {
-                            entries.push({
-                                x: currentSegment.x,
-                                y: currentSegment.y,
-                                text: currentSegment.text.trim(),
-                                hasBullet: currentSegment.hasBullet
+                        const gap = t.x - seg.right;
+                        if (gap > 16 || isBullet) {
+                            resultLines.push({
+                                x: seg.x,
+                                y: seg.y,
+                                text: seg.text.trim(),
+                                hasBullet: seg.hasBullet,
+                                width: seg.right - seg.x
                             });
-                            currentSegment = {
+                            seg = {
                                 x: t.x,
                                 y: ln.y,
                                 text: t.str,
-                                hasBullet: isBulletToken
+                                hasBullet: isBullet,
+                                right: t.x + (t.width || t.str.length * 4)
                             };
                         } else {
-                            currentSegment.text += ` ${t.str}`;
+                            seg.text += ` ${t.str}`;
+                            seg.right = Math.max(seg.right, t.x + (t.width || t.str.length * 4));
                         }
                     }
-                    currentSegment.lastRight = t.x + (t.width || (t.str.length * 4));
                 });
-                if (currentSegment && currentSegment.text.trim()) {
-                    entries.push({
-                        x: currentSegment.x,
-                        y: currentSegment.y,
-                        text: currentSegment.text.trim(),
-                        hasBullet: currentSegment.hasBullet
+                if (seg && seg.text.trim()) {
+                    resultLines.push({
+                        x: seg.x,
+                        y: seg.y,
+                        text: seg.text.trim(),
+                        hasBullet: seg.hasBullet,
+                        width: seg.right - seg.x
                     });
                 }
             });
 
-            return entries;
+            return resultLines;
         }
 
-        function assignEntriesToNearestColumn(entries, headers) {
-            // headers: [{ key, x, y }]
-            const buckets = {};
-            headers.forEach((h) => {
-                buckets[h.key] = [];
-            });
-
-            entries.forEach((ent) => {
-                if (!ent.text || ent.text === "|") return;
-                // Ignora o próprio texto do cabeçalho
-                const isHeaderText = headers.some((h) => {
-                    const sameBand = Math.abs(ent.y - h.y) <= 14 && Math.abs(ent.x - h.x) <= 60;
-                    return sameBand;
-                });
-                if (isHeaderText) return;
-
-                // Encontra o cabeçalho com menor distância horizontal (e preferencialmente abaixo do cabeçalho)
-                let bestHeader = null;
-                let bestScore = Infinity;
-
-                headers.forEach((h) => {
-                    const dx = Math.abs(ent.x - h.x);
-                    const belowPenalty = ent.y > h.y + 8 ? 120 : 0;
-                    const score = dx + belowPenalty;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestHeader = h;
+        function matchHeaderDefinition(lineText, definitions) {
+            const norm = normalizeHeaderKey(lineText);
+            if (!norm) return null;
+            for (const def of definitions) {
+                for (const alias of def.aliases) {
+                    if (norm === normalizeHeaderKey(alias) || norm.startsWith(normalizeHeaderKey(alias) + " ")) {
+                        return def;
                     }
-                });
+                }
+            }
+            return null;
+        }
 
-                if (bestHeader) {
-                    buckets[bestHeader.key].push(ent);
+        function extractColumnsByExactHeader(lines, definitions, minY = -Infinity, maxY = Infinity) {
+            const sectionLines = lines.filter((ln) => ln.y <= maxY && ln.y >= minY);
+            const foundHeaders = [];
+
+            sectionLines.forEach((ln) => {
+                const def = matchHeaderDefinition(ln.text, definitions);
+                if (def && !foundHeaders.some((fh) => fh.key === def.key)) {
+                    foundHeaders.push({
+                        key: def.key,
+                        x: ln.x,
+                        y: ln.y
+                    });
                 }
             });
 
-            const result = {};
-            Object.keys(buckets).forEach((key) => {
-                const items = buckets[key]
-                    .sort((a, b) => b.y - a.y)
-                    .map((e) => e.text.replace(/^[•\-*]\s*/, "").trim())
-                    .filter(Boolean);
-                result[key] = formatItemsAsHtmlListOrParagraphs(items);
+            foundHeaders.sort((a, b) => a.x - b.x);
+
+            const output = {};
+            definitions.forEach((d) => {
+                output[d.key] = "";
             });
 
-            return result;
+            if (foundHeaders.length === 0) return output;
+
+            foundHeaders.forEach((hdr, idx) => {
+                const leftBound = idx === 0 ? -Infinity : (foundHeaders[idx - 1].x + hdr.x) / 2;
+                const rightBound = idx === foundHeaders.length - 1 ? Infinity : (hdr.x + foundHeaders[idx + 1].x) / 2;
+
+                const colLines = sectionLines.filter((ln) => {
+                    if (ln.y > hdr.y + 4) return false;
+                    const centerX = ln.x + ((ln.width || 0) / 2);
+                    const inBand = (ln.x >= leftBound && ln.x < rightBound) || (centerX >= leftBound && centerX < rightBound);
+                    if (!inBand) return false;
+                    const isSameHeader = matchHeaderDefinition(ln.text, definitions)?.key === hdr.key && Math.abs(ln.y - hdr.y) <= 10;
+                    return !isSameHeader;
+                });
+
+                const paragraphs = groupLinesIntoParagraphs(colLines);
+                output[hdr.key] = buildHtmlFromColumnLines(paragraphs);
+            });
+
+            return output;
         }
 
         async function extractStructuredFromPdfFile(file) {
@@ -1406,26 +1528,30 @@
             const arrayBuffer = await file.arrayBuffer();
             const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
-            const allPagesPlainText = [];
+            const summaryDefs = [
+                { key: "goals", aliases: ["your goals"] },
+                { key: "concerned", aliases: ["you are concerned with"] },
+                { key: "interaction", aliases: ["your general interaction with language", "your general interaction with the language is/has been", "your general interaction with the language"] },
+                { key: "works", aliases: ["what works for you"] },
+                { key: "observations", aliases: ["teacher observations"] }
+            ];
+
+            const fourWeekDefs = [
+                { key: "now", aliases: ["what you can do now"] },
+                { key: "work", aliases: ["what we will work on"] },
+                { key: "after", aliases: ["what you will do after 4 weeks"] },
+                { key: "next", aliases: ["after 4 weeks, we can start working on", "after 4 weeks, we can start working on:"] }
+            ];
+
             let studentName = "";
-            let summaryColumns = {
-                goals: "",
-                concerned: "",
-                interaction: "",
-                works: "",
-                observations: ""
-            };
-            let fourWeekColumns = {
-                now: "",
-                work: "",
-                after: "",
-                next: ""
-            };
+            const allPagesText = [];
+            const placementChat = { goals: "", concerned: "", interaction: "", works: "", observations: "" };
+            const fourWeekPlan = { now: "", work: "", after: "", next: "" };
 
             for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
                 const page = await pdf.getPage(pageNum);
                 const textContent = await page.getTextContent();
-                const rawItems = (textContent.items || [])
+                const tokens = (textContent.items || [])
                     .filter((it) => it.str && it.str.trim())
                     .map((it) => ({
                         str: it.str.trim(),
@@ -1434,90 +1560,38 @@
                         width: typeof it.width === "number" ? it.width : 0
                     }));
 
-                const entries = splitTokensIntoLogicalEntries(rawItems);
-                const pageText = entries.map((e) => e.text).join("\n");
-                allPagesPlainText.push(pageText);
+                const lines = splitTokensIntoLines(tokens);
+                allPagesText.push(lines.map((l) => l.text).join("\n"));
 
                 if (!studentName) {
-                    const stEntry = entries.find((e) => /^Student:\s*/i.test(e.text));
-                    if (stEntry) {
-                        studentName = stEntry.text.replace(/^Student:\s*/i, "").trim();
+                    const stLine = lines.find((l) => /^student:\s*/i.test(l.text));
+                    if (stLine) {
+                        studentName = stLine.text.replace(/^student:\s*/i, "").trim();
                     }
                 }
 
-                const hasSummary = entries.some((e) => /^Summary$/i.test(e.text)) || entries.some((e) => /Your goals:/i.test(e.text));
-                const hasFourWeek = entries.some((e) => /4 Week Plan/i.test(e.text)) || entries.some((e) => /What you can do now/i.test(e.text));
+                const planTitleLine = lines.find((l) => /^4\s*week\s*plan$/i.test(normalizeHeaderKey(l.text)));
+                const scheduleTitleLine = lines.find((l) => /^proposed\s*schedule$/i.test(normalizeHeaderKey(l.text)));
 
-                if (hasSummary) {
-                    const summaryHeaders = [];
-                    const mapSummaryLabels = [
-                        { key: "goals", regex: /Your goals:/i },
-                        { key: "concerned", regex: /You are concerned with:/i },
-                        { key: "interaction", regex: /Your general interaction/i },
-                        { key: "works", regex: /What works for you:/i },
-                        { key: "observations", regex: /Teacher observations:/i }
-                    ];
+                const summaryMaxY = planTitleLine ? planTitleLine.y - 2 : Infinity;
+                const extractedSummary = extractColumnsByExactHeader(lines, summaryDefs, -Infinity, summaryMaxY);
+                Object.keys(placementChat).forEach((k) => {
+                    if (extractedSummary[k]) placementChat[k] = extractedSummary[k];
+                });
 
-                    mapSummaryLabels.forEach((lbl) => {
-                        const found = entries.find((e) => lbl.regex.test(e.text));
-                        if (found) {
-                            summaryHeaders.push({ key: lbl.key, x: found.x, y: found.y });
-                        }
-                    });
-
-                    if (summaryHeaders.length > 0) {
-                        const summaryEntries = entries.filter((e) => {
-                            const stopBeforePlan = entries.find((p) => /4 Week Plan/i.test(p.text));
-                            return !stopBeforePlan || e.y >= stopBeforePlan.y;
-                        });
-                        const parsedSum = assignEntriesToNearestColumn(summaryEntries, summaryHeaders);
-                        summaryColumns = {
-                            goals: parsedSum.goals || summaryColumns.goals,
-                            concerned: parsedSum.concerned || summaryColumns.concerned,
-                            interaction: parsedSum.interaction || summaryColumns.interaction,
-                            works: parsedSum.works || summaryColumns.works,
-                            observations: parsedSum.observations || summaryColumns.observations
-                        };
-                    }
-                }
-
-                if (hasFourWeek) {
-                    const planHeaders = [];
-                    const mapPlanLabels = [
-                        { key: "now", regex: /What you can do now/i },
-                        { key: "work", regex: /What we will work on/i },
-                        { key: "after", regex: /What you will do after 4 weeks/i },
-                        { key: "next", regex: /After 4 weeks, we can start working on:/i }
-                    ];
-
-                    mapPlanLabels.forEach((lbl) => {
-                        const found = entries.find((e) => lbl.regex.test(e.text));
-                        if (found) {
-                            planHeaders.push({ key: lbl.key, x: found.x, y: found.y });
-                        }
-                    });
-
-                    if (planHeaders.length > 0) {
-                        const planEntries = entries.filter((e) => {
-                            const stopAfterSchedule = entries.find((s) => /Proposed schedule/i.test(s.text));
-                            return !stopAfterSchedule || e.y >= stopAfterSchedule.y;
-                        });
-                        const parsedPlan = assignEntriesToNearestColumn(planEntries, planHeaders);
-                        fourWeekColumns = {
-                            now: parsedPlan.now || fourWeekColumns.now,
-                            work: parsedPlan.work || fourWeekColumns.work,
-                            after: parsedPlan.after || fourWeekColumns.after,
-                            next: parsedPlan.next || fourWeekColumns.next
-                        };
-                    }
-                }
+                const planMinY = scheduleTitleLine ? scheduleTitleLine.y + 2 : -Infinity;
+                const planMaxY = planTitleLine ? planTitleLine.y - 2 : Infinity;
+                const extractedPlan = extractColumnsByExactHeader(lines, fourWeekDefs, planMinY, planMaxY);
+                Object.keys(fourWeekPlan).forEach((k) => {
+                    if (extractedPlan[k]) fourWeekPlan[k] = extractedPlan[k];
+                });
             }
 
             return {
-                plainText: allPagesPlainText.join("\n\n"),
+                plainText: allPagesText.join("\n\n"),
                 studentName,
-                placementChat: summaryColumns,
-                fourWeekPlan: fourWeekColumns
+                placementChat,
+                fourWeekPlan
             };
         }
 
@@ -1537,52 +1611,96 @@
                 } else {
                     textarea.value = await file.text();
                 }
-                feedback.innerText = "Document loaded. Click 'Apply to Panel' to fill each column.";
+                feedback.innerText = "Document loaded. Choose your options and click 'Apply to Panel'.";
             } catch (err) {
                 console.error("Error reading document:", err);
                 feedback.innerText = "Could not automatically read PDF. You can paste the text manually below.";
             }
         });
 
-        function parsePlacementTextFallback(rawText) {
-            const text = (rawText || "").replace(/\r\n/g, "\n");
-            const studentMatch = text.match(/Student:\s*([^\n]+)/i);
-            const studentName = studentMatch ? studentMatch[1].trim() : "";
+        function parsePlacementTextByHeader(rawText) {
+            const lines = (rawText || "")
+                .replace(/\r\n/g, "\n")
+                .split("\n")
+                .map((t, idx) => ({ text: t.trim(), x: 0, y: -idx * 10, width: 0, hasBullet: /^[•\-*]\s*/.test(t.trim()) }))
+                .filter((l) => l.text);
 
-            const summarySectionMatch = text.match(/Summary[\s\S]*?(?=4 Week Plan|Proposed schedule|$)/i);
-            const summaryText = summarySectionMatch ? summarySectionMatch[0] : text;
+            const studentLine = lines.find((l) => /^student:\s*/i.test(l.text));
+            const studentName = studentLine ? studentLine.text.replace(/^student:\s*/i, "").trim() : "";
 
-            const goalsMatch = summaryText.match(/Your goals:\s*([\s\S]*?)(?=You are concerned with:|Your general interaction|$)/i);
-            const concernedMatch = summaryText.match(/You are concerned with:\s*([\s\S]*?)(?=Your general interaction with the language|Your general interaction|What works for you:|$)/i);
-            const interactionMatch = summaryText.match(/Your general interaction with (?:the )?language(?:\s+is\/has\s+been)?:\s*([\s\S]*?)(?=What works for you:|Teacher observations:|$)/i);
-            const worksMatch = summaryText.match(/What works for you:\s*([\s\S]*?)(?=Teacher observations:|$)/i);
-            const observationsMatch = summaryText.match(/Teacher observations:\s*([\s\S]*?)(?=Skull of English|4 Week Plan|Proposed schedule|$)/i);
+            const summaryDefs = [
+                { key: "goals", aliases: ["your goals"] },
+                { key: "concerned", aliases: ["you are concerned with"] },
+                { key: "interaction", aliases: ["your general interaction with language", "your general interaction with the language is/has been", "your general interaction with the language"] },
+                { key: "works", aliases: ["what works for you"] },
+                { key: "observations", aliases: ["teacher observations"] }
+            ];
 
-            const planSectionMatch = text.match(/4 Week Plan[\s\S]*?(?=Proposed schedule|$)/i);
-            const planText = planSectionMatch ? planSectionMatch[0] : "";
+            const fourWeekDefs = [
+                { key: "now", aliases: ["what you can do now"] },
+                { key: "work", aliases: ["what we will work on"] },
+                { key: "after", aliases: ["what you will do after 4 weeks"] },
+                { key: "next", aliases: ["after 4 weeks, we can start working on", "after 4 weeks, we can start working on:"] }
+            ];
 
-            const nowMatch = planText.match(/What you can do now\s*([\s\S]*?)(?=What we will work on|$)/i);
-            const workMatch = planText.match(/What we will work on\s*([\s\S]*?)(?=What you will do after 4 weeks|$)/i);
-            const afterMatch = planText.match(/What you will do after 4\s*weeks\s*([\s\S]*?)(?=After 4 weeks, we can start working on:|$)/i);
-            const nextMatch = planText.match(/After 4 weeks, we can start working on:\s*([\s\S]*?)(?=Skull of English|Proposed schedule|$)/i);
+            const placementChat = { goals: "", concerned: "", interaction: "", works: "", observations: "" };
+            const fourWeekPlan = { now: "", work: "", after: "", next: "" };
 
-            const splitLines = (m) => (m && m[1] ? m[1].split(/\n+/) : []);
+            let activeSection = null;
+            let activeKey = null;
+            const buckets = {
+                summary: { goals: [], concerned: [], interaction: [], works: [], observations: [] },
+                plan: { now: [], work: [], after: [], next: [] }
+            };
+
+            lines.forEach((ln) => {
+                const norm = normalizeHeaderKey(ln.text);
+                if (norm === "4 week plan") {
+                    activeSection = "plan";
+                    activeKey = null;
+                    return;
+                }
+                if (norm === "summary" || norm === "placement chat") {
+                    activeSection = "summary";
+                    activeKey = null;
+                    return;
+                }
+                if (norm === "proposed schedule") {
+                    activeSection = null;
+                    activeKey = null;
+                    return;
+                }
+
+                const planMatch = matchHeaderDefinition(ln.text, fourWeekDefs);
+                if (planMatch) {
+                    activeSection = "plan";
+                    activeKey = planMatch.key;
+                    return;
+                }
+
+                const sumMatch = matchHeaderDefinition(ln.text, summaryDefs);
+                if (sumMatch) {
+                    activeSection = "summary";
+                    activeKey = sumMatch.key;
+                    return;
+                }
+
+                if (activeSection && activeKey) {
+                    buckets[activeSection][activeKey].push(ln.text);
+                }
+            });
+
+            Object.keys(placementChat).forEach((k) => {
+                placementChat[k] = buildHtmlFromColumnLines(buckets.summary[k]);
+            });
+            Object.keys(fourWeekPlan).forEach((k) => {
+                fourWeekPlan[k] = buildHtmlFromColumnLines(buckets.plan[k]);
+            });
 
             return {
                 studentName,
-                placementChat: {
-                    goals: formatItemsAsHtmlListOrParagraphs(splitLines(goalsMatch)),
-                    concerned: formatItemsAsHtmlListOrParagraphs(splitLines(concernedMatch)),
-                    interaction: formatItemsAsHtmlListOrParagraphs(splitLines(interactionMatch)),
-                    works: formatItemsAsHtmlListOrParagraphs(splitLines(worksMatch)),
-                    observations: formatItemsAsHtmlListOrParagraphs(splitLines(observationsMatch))
-                },
-                fourWeekPlan: {
-                    now: formatItemsAsHtmlListOrParagraphs(splitLines(nowMatch)),
-                    work: formatItemsAsHtmlListOrParagraphs(splitLines(workMatch)),
-                    after: formatItemsAsHtmlListOrParagraphs(splitLines(afterMatch)),
-                    next: formatItemsAsHtmlListOrParagraphs(splitLines(nextMatch))
-                }
+                placementChat,
+                fourWeekPlan
             };
         }
 
@@ -1602,41 +1720,57 @@
 
             const parsed = (lastParsedPdfStructured && rawText === lastParsedPdfStructured.plainText.trim())
                 ? lastParsedPdfStructured
-                : parsePlacementTextFallback(rawText);
+                : parsePlacementTextByHeader(rawText);
 
             const studentInput = document.getElementById("field-student");
             if (parsed.studentName && !studentInput.value.trim()) {
                 studentInput.value = parsed.studentName;
             }
 
-            // Preenche cada campo do Placement Chat com sua coluna correspondente do Summary
-            setEditableIfPresent("chat-goals", parsed.placementChat.goals);
-            setEditableIfPresent("chat-concerned", parsed.placementChat.concerned);
-            setEditableIfPresent("chat-interaction", parsed.placementChat.interaction);
-            setEditableIfPresent("chat-works", parsed.placementChat.works);
-            setEditableIfPresent("chat-observations", parsed.placementChat.observations);
+            const shouldUpdatePlacement = Boolean(document.getElementById("importUpdatePlacementCheckbox")?.checked);
+            if (shouldUpdatePlacement) {
+                setEditableIfPresent("chat-goals", parsed.placementChat.goals);
+                setEditableIfPresent("chat-concerned", parsed.placementChat.concerned);
+                setEditableIfPresent("chat-interaction", parsed.placementChat.interaction);
+                setEditableIfPresent("chat-works", parsed.placementChat.works);
+                setEditableIfPresent("chat-observations", parsed.placementChat.observations);
+                document.getElementById("placementChatCard").classList.remove("collapsed");
+            }
 
-            document.getElementById("placementChatCard").classList.remove("collapsed");
-
-            // Cria uma nova aba de ciclo no 4 Week Plan preenchendo cada coluna separadamente
+            const modeInput = document.querySelector('input[name="cycleImportMode"]:checked');
+            const cycleMode = modeInput ? modeInput.value : "new";
             const existingPlans = getPlansData();
-            const nextCycleNum = existingPlans.length + 1;
-            const startWeek = (existingPlans.length * 4) + 1;
-            const endWeek = startWeek + 3;
-            const newTitle = `Cycle ${nextCycleNum} (Weeks ${startWeek}-${endWeek})`;
 
-            existingPlans.push({
-                title: newTitle,
-                baseTitle: newTitle,
-                startDate: "",
-                endDate: "",
-                now: parsed.fourWeekPlan.now,
-                work: parsed.fourWeekPlan.work,
-                after: parsed.fourWeekPlan.after,
-                next: parsed.fourWeekPlan.next
-            });
+            if (cycleMode === "overwrite" && existingPlans.length > 0) {
+                const targetIdx = Math.min(Math.max(activePlanIndex, 0), existingPlans.length - 1);
+                const currentPlan = existingPlans[targetIdx];
+                existingPlans[targetIdx] = {
+                    ...currentPlan,
+                    now: parsed.fourWeekPlan.now || currentPlan.now,
+                    work: parsed.fourWeekPlan.work || currentPlan.work,
+                    after: parsed.fourWeekPlan.after || currentPlan.after,
+                    next: parsed.fourWeekPlan.next || currentPlan.next
+                };
+                activePlanIndex = targetIdx;
+            } else {
+                const nextCycleNum = existingPlans.length + 1;
+                const startWeek = (existingPlans.length * 4) + 1;
+                const endWeek = startWeek + 3;
+                const newTitle = `Cycle ${nextCycleNum} (Weeks ${startWeek}-${endWeek})`;
 
-            activePlanIndex = existingPlans.length - 1;
+                existingPlans.push({
+                    title: newTitle,
+                    baseTitle: newTitle,
+                    startDate: "",
+                    endDate: "",
+                    now: parsed.fourWeekPlan.now,
+                    work: parsed.fourWeekPlan.work,
+                    after: parsed.fourWeekPlan.after,
+                    next: parsed.fourWeekPlan.next
+                });
+                activePlanIndex = existingPlans.length - 1;
+            }
+
             saveTabIndex(STORAGE_ACTIVE_PLAN_KEY, activePlanIndex);
             renderPlans(existingPlans);
 
@@ -1644,10 +1778,10 @@
             if (planAccordion) planAccordion.classList.add("active");
 
             saveData();
-            feedback.innerText = "Placement Chat fields and 4 Week Plan columns updated!";
+            feedback.innerText = "Imported successfully!";
             setTimeout(() => {
                 closeHiddenImporter();
-            }, 700);
+            }, 650);
         }
 
         const linkDiv = document.getElementById('field-link');
